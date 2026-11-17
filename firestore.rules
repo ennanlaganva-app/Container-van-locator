@@ -1,0 +1,200 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function rolePath() {
+      return /databases/$(database)/documents/userRoles/$(request.auth.uid);
+    }
+
+    function hasAssignedRole() {
+      return request.auth != null
+        && exists(rolePath())
+        && get(rolePath()).data.role in ['operations-clerk', 'field-operator', 'management'];
+    }
+
+    function isClerk() {
+      return hasAssignedRole() && get(rolePath()).data.role == 'operations-clerk';
+    }
+
+    function isFieldOperator() {
+      return hasAssignedRole() && get(rolePath()).data.role == 'field-operator';
+    }
+
+    function isManagement() {
+      return hasAssignedRole() && get(rolePath()).data.role == 'management';
+    }
+
+    function privateRecordFields() {
+      return ['consignee', 'loadType', 'vessel', 'voyage'];
+    }
+
+    function safeBaseRecord(record) {
+      return record is map && !record.keys().hasAny(privateRecordFields());
+    }
+
+    function validRecordFields(record) {
+      return record is map && record.keys().hasOnly([
+        'id', 'van', 'bay', 'face', 'block', 'stack', 'level', 'lastPosition', 'lastLocation',
+        'status', 'cyStrippedAt', 'withdrawnAt', 'bypassedAt', 'preAssignedAt', 'yardReceivedAt',
+        'importedAt', 'importBatchId', 'importFileName', 'createdAt', 'updatedAt'
+      ]) && safeBaseRecord(record);
+    }
+
+    function validWrapper() {
+      return request.resource.data.keys().hasOnly(['id', 'record', 'deleted', 'updatedAt'])
+        && request.resource.data.id is string
+        && request.resource.data.record is map
+        && request.resource.data.record.id == request.resource.data.id
+        && request.resource.data.deleted == false
+        && request.resource.data.updatedAt is string
+        && validRecordFields(request.resource.data.record);
+    }
+
+    function emptyLocation(record) {
+      return record.bay == '' && record.face == '' && record.block == ''
+        && record.stack == 0 && record.level == 0;
+    }
+
+    function validManifestRecordCreate() {
+      let record = request.resource.data.record;
+      return validWrapper()
+        && record.status == 'awaiting-location'
+        && emptyLocation(record)
+        && record.van is string && record.van.size() > 0;
+    }
+
+    function validOpeningStockCreate() {
+      let record = request.resource.data.record;
+      return validWrapper()
+        && record.status == 'in-yard'
+        && record.van is string && record.van.size() > 0
+        && record.bay in ['A', 'B', 'C', 'D', 'E']
+        && record.block is string && record.block.size() > 0
+        && record.stack is int && record.stack >= 1 && record.stack <= 4
+        && record.level is int && record.level >= 1 && record.level <= 4;
+    }
+
+    function validFieldOperatorUpdate() {
+      let changed = request.resource.data.record.diff(resource.data.record).affectedKeys();
+      return validWrapper()
+        && request.resource.data.id == resource.data.id
+        && resource.data.deleted == false
+        && safeBaseRecord(resource.data.record)
+        && request.resource.data.record.id == resource.data.record.id
+        && changed.hasOnly([
+          'bay', 'face', 'block', 'stack', 'level', 'lastPosition', 'lastLocation',
+          'status', 'cyStrippedAt', 'withdrawnAt', 'bypassedAt', 'preAssignedAt',
+          'yardReceivedAt', 'updatedAt'
+        ]);
+    }
+
+    function validClerkManifestUpdate() {
+      let changed = request.resource.data.record.diff(resource.data.record).affectedKeys();
+      let oldRecord = resource.data.record;
+      let newRecord = request.resource.data.record;
+      let returning = oldRecord.status == 'withdrawn'
+        && newRecord.status == 'awaiting-location'
+        && emptyLocation(newRecord)
+        && newRecord.withdrawnAt == ''
+        && newRecord.cyStrippedAt == ''
+        && newRecord.bypassedAt == ''
+        && newRecord.yardReceivedAt == '';
+      let manifestRefresh = changed.hasOnly(['consignee', 'loadType', 'vessel', 'voyage', 'importedAt', 'importBatchId', 'importFileName', 'updatedAt'])
+        && newRecord.status == oldRecord.status
+        && newRecord.bay == oldRecord.bay && newRecord.face == oldRecord.face
+        && newRecord.block == oldRecord.block && newRecord.stack == oldRecord.stack && newRecord.level == oldRecord.level;
+      let legacyCleanup = !safeBaseRecord(oldRecord)
+        && safeBaseRecord(newRecord)
+        && changed.hasOnly(['consignee', 'loadType', 'vessel', 'voyage', 'updatedAt'])
+        && newRecord.status == oldRecord.status
+        && newRecord.bay == oldRecord.bay && newRecord.face == oldRecord.face
+        && newRecord.block == oldRecord.block && newRecord.stack == oldRecord.stack && newRecord.level == oldRecord.level;
+      let returningImport = returning && changed.hasOnly([
+        'consignee', 'loadType', 'vessel', 'voyage', 'importedAt', 'importBatchId', 'importFileName', 'updatedAt',
+        'status', 'bay', 'face', 'block', 'stack', 'level', 'withdrawnAt', 'cyStrippedAt', 'bypassedAt', 'yardReceivedAt'
+      ]);
+      return validWrapper()
+        && request.resource.data.id == resource.data.id
+        && resource.data.deleted == false
+        && newRecord.id == oldRecord.id
+        && (manifestRefresh || legacyCleanup || returningImport);
+    }
+
+    function validTombstone() {
+      return request.resource.data.keys().hasOnly(['id', 'record', 'deleted', 'updatedAt'])
+        && request.resource.data.id is string
+        && request.resource.data.record == null
+        && request.resource.data.deleted == true
+        && request.resource.data.updatedAt is string;
+    }
+
+    function validTombstoneUpdate() {
+      return validTombstone()
+        && request.resource.data.id == resource.data.id
+        && resource.data.deleted == false;
+    }
+
+    function validManifestDocument() {
+      return request.resource.data.keys().hasOnly(['id', 'manifest', 'updatedAt'])
+        && request.resource.data.id is string
+        && request.resource.data.manifest is map
+        && request.resource.data.manifest.keys().hasOnly(['id', 'consignee', 'loadType', 'vessel', 'voyage'])
+        && request.resource.data.manifest.id == request.resource.data.id
+        && request.resource.data.manifest.consignee is string
+        && request.resource.data.manifest.loadType in ['FCL', 'LCL']
+        && request.resource.data.manifest.vessel is string
+        && request.resource.data.manifest.voyage is string
+        && request.resource.data.updatedAt is string;
+    }
+
+    function safeHistoryEvent(event) {
+      return event is map
+        && !event.keys().hasAny(['consignee', 'loadType', 'vessel', 'voyage']);
+    }
+
+    function validHistoryEvent() {
+      let event = request.resource.data.event;
+      return request.resource.data.keys().hasOnly(['id', 'event'])
+        && request.resource.data.id is string
+        && event is map
+        && request.resource.data.id == event.id
+        && event.keys().hasOnly(['id', 'at', 'type', 'van', 'bay', 'face', 'block', 'stack', 'level', 'from', 'detail'])
+        && event.type is string && event.at is string;
+    }
+
+    match /userRoles/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    match /sharedYardRecords/{recordId} {
+      allow read: if isClerk() || (hasAssignedRole() && (resource.data.deleted == true || safeBaseRecord(resource.data.record)));
+      allow create: if (isClerk() && validManifestRecordCreate())
+        || (isFieldOperator() && validOpeningStockCreate());
+      allow update: if (isFieldOperator() && validFieldOperatorUpdate())
+        || (isClerk() && validClerkManifestUpdate())
+        || (isClerk() && validTombstoneUpdate());
+      allow delete: if false;
+    }
+
+    match /sharedYardManifests/{manifestId} {
+      allow read: if isClerk() || isManagement();
+      allow create, update: if isClerk() && validManifestDocument();
+      allow delete: if isClerk();
+    }
+
+    match /sharedYardHistory/{eventId} {
+      allow read: if isClerk() || (hasAssignedRole() && safeHistoryEvent(resource.data.event));
+      allow create: if validHistoryEvent()
+        && request.resource.data.event.type in [
+          'incoming-full', 'opening-stock', 'put-away', 'stack-move', 'location-move',
+          'withdrawal', 'cy-stripped', 'yard-bypassed', 'yard-received', 'status-change', 'guide-update'
+        ]
+        && (isClerk() || isFieldOperator());
+      allow update: if isClerk()
+        && resource.data.id == request.resource.data.id
+        && validHistoryEvent()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['event']);
+      allow delete: if false;
+    }
+  }
+}
