@@ -232,17 +232,22 @@ async function reconcile() {
 }
 
 function scheduleReconcile() {
-  reconcileQueue = reconcileQueue.then(reconcile).catch(error => {
+  const task = reconcileQueue.then(reconcile);
+  reconcileQueue = task.catch(error => {
     console.error('Shared yard sync failed', error);
     const denied = error?.code === 'permission-denied' || error?.code === 'firestore/permission-denied';
     status('error', { message: denied ? 'Firebase denied this change under the account’s assigned role. Your device copy is still saved.' : 'Could not sync right now. Your changes remain saved on this device; try Sync now when the connection is back.' });
   });
-  return reconcileQueue;
+  return task;
 }
 
 async function readCloudCollections() {
-  const reads = [getDocs(recordsRef), getDocs(historyRef)];
-  if (rolesWithManifestRead.includes(currentRole)) reads.push(getDocs(manifestsRef));
+  const read = (ref, collectionName) => getDocs(ref).catch(error => {
+    error.collectionName = collectionName;
+    throw error;
+  });
+  const reads = [read(recordsRef, 'sharedYardRecords'), read(historyRef, 'sharedYardHistory')];
+  if (rolesWithManifestRead.includes(currentRole)) reads.push(read(manifestsRef, 'sharedYardManifests'));
   const snapshots = await Promise.all(reads);
   return {
     records: readRecords(snapshots[0]),
@@ -319,23 +324,28 @@ async function startSession(user) {
     stopRecords = onSnapshot(recordsRef, snapshot => {
       remoteRecords = readRecords(snapshot);
       recordCache = new Map(Array.from(remoteRecords, ([id, value]) => [id, stable(value)]));
-      scheduleReconcile();
+      scheduleReconcile().catch(() => {});
     }, error => scheduleReconcileError(error));
     if (rolesWithManifestRead.includes(currentRole)) {
       stopManifests = onSnapshot(manifestsRef, snapshot => {
         remoteManifests = readManifests(snapshot);
         manifestCache = new Map(Array.from(remoteManifests, ([id, value]) => [id, stable(value)]));
-        scheduleReconcile();
+        scheduleReconcile().catch(() => {});
       }, error => scheduleReconcileError(error));
     }
     stopHistory = onSnapshot(historyRef, snapshot => {
       remoteHistory = readHistory(snapshot);
       historyCache = new Map(Array.from(remoteHistory, ([id, event]) => [id, stable(event)]));
-      scheduleReconcile();
+      scheduleReconcile().catch(() => {});
     }, error => scheduleReconcileError(error));
   } catch (error) {
     const denied = error?.code === 'permission-denied' || error?.code === 'firestore/permission-denied';
-    status('error', { message: denied ? 'Firebase denied access under this account’s assigned role. An Administrator or Operations Clerk may need to complete the one-time privacy migration first.' : 'Could not connect to the shared yard. Your device copy is safe; check the connection and try again.' });
+    const message = denied
+      ? `Firebase denied access to ${error.collectionName || 'shared yard data'}. The data saved on this device is safe. Update that collection’s Firestore rule, then tap Sync now again.`
+      : 'Could not connect to the shared yard. Your device copy is safe; check the connection and try again.';
+    error.userMessage = message;
+    status('error', { message });
+    throw error;
   }
 }
 
@@ -354,8 +364,13 @@ window.yardFirebase = {
   signOut: () => signOut(auth),
   listTeamUsers,
   assignTeamRole,
-  saveData: () => { if (!currentUser || !currentRole || !collectionReady) return Promise.resolve(); status('syncing'); return scheduleReconcile(); },
-  syncNow: async () => { if (!currentUser) throw new Error('Sign in first'); await startSession(currentUser); if (!currentRole) throw new Error('This account has no shared role. Ask your team Administrator to assign one in User management.'); }
+  saveData: () => { if (!currentUser || !currentRole || !collectionReady) return Promise.resolve(); status('syncing'); return scheduleReconcile().catch(() => {}); },
+  syncNow: async () => {
+    if (!currentUser) throw new Error('Sign in first');
+    try { await startSession(currentUser); }
+    catch (error) { error.statusAlreadyShown = true; throw error; }
+    if (!currentRole) throw new Error('This account has no shared role. Ask your team Administrator to assign one in User management.');
+  }
 };
 
 window.addEventListener('online', () => { if (currentUser && currentRole) refreshFromServer().catch(scheduleReconcileError); });
@@ -364,5 +379,5 @@ status('loading');
 onAuthStateChanged(auth, user => {
   currentUser = user || null;
   if (!currentUser) { stopListeners(); status('local'); return; }
-  startSession(currentUser);
+  startSession(currentUser).catch(() => {});
 });

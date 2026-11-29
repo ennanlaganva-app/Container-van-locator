@@ -1,4 +1,4 @@
-const CACHE_NAME = 'container-van-locator-shell-v15';
+const CACHE_NAME = 'container-van-locator-shell-v16';
 const SHELL_FILES = ['./', './index.html', './firebase-sync.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {
