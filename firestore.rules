@@ -59,13 +59,19 @@ service cloud.firestore {
     }
 
     function validWrapper() {
-      return request.resource.data.keys().hasOnly(['id', 'record', 'deleted', 'updatedAt'])
+      return request.resource.data.keys().hasOnly(['id', 'record', 'deleted', 'updatedAt', 'safeRecordVersion'])
         && request.resource.data.id is string
         && request.resource.data.record is map
         && request.resource.data.record.id == request.resource.data.id
         && request.resource.data.deleted == false
         && request.resource.data.updatedAt is string
+        && (!request.resource.data.keys().hasAny(['safeRecordVersion']) || request.resource.data.safeRecordVersion == 1)
         && validRecordFields(request.resource.data.record);
+    }
+
+    function keepsSafeRecordMarker() {
+      return !resource.data.keys().hasAny(['safeRecordVersion'])
+        || request.resource.data.safeRecordVersion == 1;
     }
 
     function emptyLocation(record) {
@@ -139,17 +145,28 @@ service cloud.firestore {
     }
 
     function validTombstone() {
-      return request.resource.data.keys().hasOnly(['id', 'record', 'deleted', 'updatedAt'])
+      return request.resource.data.keys().hasOnly(['id', 'record', 'deleted', 'updatedAt', 'safeRecordVersion'])
         && request.resource.data.id is string
         && request.resource.data.record == null
         && request.resource.data.deleted == true
-        && request.resource.data.updatedAt is string;
+        && request.resource.data.updatedAt is string
+        && (!request.resource.data.keys().hasAny(['safeRecordVersion']) || request.resource.data.safeRecordVersion == 1);
     }
 
     function validTombstoneUpdate() {
       return validTombstone()
         && request.resource.data.id == resource.data.id
         && resource.data.deleted == false;
+    }
+
+    function validTombstoneMarkerMigration() {
+      return validTombstone()
+        && request.resource.data.safeRecordVersion == 1
+        && !resource.data.keys().hasAny(['safeRecordVersion'])
+        && request.resource.data.id == resource.data.id
+        && resource.data.record == null
+        && resource.data.deleted == true
+        && request.resource.data.updatedAt == resource.data.updatedAt;
     }
 
     function validManifestDocument() {
@@ -172,12 +189,18 @@ service cloud.firestore {
 
     function validHistoryEvent() {
       let event = request.resource.data.event;
-      return request.resource.data.keys().hasOnly(['id', 'event'])
+      return request.resource.data.keys().hasOnly(['id', 'event', 'safeHistoryVersion'])
         && request.resource.data.id is string
+        && (!request.resource.data.keys().hasAny(['safeHistoryVersion']) || request.resource.data.safeHistoryVersion == 1)
         && event is map
         && request.resource.data.id == event.id
         && event.keys().hasOnly(['id', 'at', 'type', 'van', 'bay', 'face', 'block', 'stack', 'level', 'from', 'detail'])
         && event.type is string && event.at is string;
+    }
+
+    function keepsSafeHistoryMarker() {
+      return !resource.data.keys().hasAny(['safeHistoryVersion'])
+        || request.resource.data.safeHistoryVersion == 1;
     }
 
     match /userRoles/{uid} {
@@ -207,12 +230,21 @@ service cloud.firestore {
     }
 
     match /sharedYardRecords/{recordId} {
-      allow read: if canManageManifests() || (hasAssignedRole() && (resource.data.deleted == true || safeBaseRecord(resource.data.record)));
+      // Field Operator and Management clients use a matching where() query.
+      // Only valid, sanitized writes can receive this marker; Clerk/Admin can
+      // read older unmarked documents once to migrate them.
+      allow read: if canManageManifests() || (hasAssignedRole() && (
+        resource.data.safeRecordVersion == 1
+        || resource.data.deleted == true
+        || safeBaseRecord(resource.data.record)
+      ));
       allow create: if (canManageManifests() && validManifestRecordCreate())
         || ((isFieldOperator() || isAdministrator()) && validOpeningStockCreate());
-      allow update: if ((isFieldOperator() || isAdministrator()) && validFieldOperatorUpdate())
+      allow update: if keepsSafeRecordMarker() && (
+        (canManageManifests() && (validTombstoneUpdate() || validTombstoneMarkerMigration()))
+        || ((isFieldOperator() || isAdministrator()) && validFieldOperatorUpdate())
         || (canManageManifests() && validClerkManifestUpdate())
-        || (canManageManifests() && validTombstoneUpdate());
+      );
       allow delete: if false;
     }
 
@@ -223,17 +255,22 @@ service cloud.firestore {
     }
 
     match /sharedYardHistory/{eventId} {
-      allow read: if isClerk() || (hasAssignedRole() && safeHistoryEvent(resource.data.event));
+      // Field Operator and Management use safeHistoryVersion == 1 queries.
+      // Clerk/Admin can read legacy events once so the client can clean them.
+      allow read: if canManageManifests() || (hasAssignedRole() && (
+        resource.data.safeHistoryVersion == 1 || safeHistoryEvent(resource.data.event)
+      ));
       allow create: if validHistoryEvent()
         && request.resource.data.event.type in [
           'incoming-full', 'opening-stock', 'put-away', 'stack-move', 'location-move',
           'withdrawal', 'cy-stripped', 'yard-bypassed', 'yard-received', 'status-change', 'guide-update'
         ]
         && (isClerk() || isFieldOperator() || isAdministrator());
-      allow update: if (isClerk() || isAdministrator())
+      allow update: if keepsSafeHistoryMarker()
+        && (isClerk() || isAdministrator())
         && resource.data.id == request.resource.data.id
         && validHistoryEvent()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['event']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['event', 'safeHistoryVersion']);
       allow delete: if false;
     }
   }

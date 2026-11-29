@@ -26,10 +26,18 @@ jobs:
         uses: actions/checkout@v6
       - name: Configure Pages
         uses: actions/configure-pages@v5
+      - name: Prepare versioned site files
+        shell: bash
+        run: |
+          # Stamp a unique shell cache key and sync-module URL for this commit.
+          BUILD_ID="${GITHUB_SHA::8}"
+          mkdir -p _site
+          cp index.html firebase-sync.js sw.js manifest.webmanifest icon.svg icon-192.png icon-512.png icon-maskable-512.png _site/
+          sed -i "s/__BUILD_ID__/${BUILD_ID}/g" _site/index.html _site/sw.js
       - name: Upload site files
         uses: actions/upload-pages-artifact@v4
         with:
-          path: .
+          path: _site
       - name: Publish site
         id: deployment
         uses: actions/deploy-pages@v4
