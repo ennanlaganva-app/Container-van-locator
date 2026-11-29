@@ -1,6 +1,6 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-app.js';
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-auth.js';
-import { getFirestore, collection, doc, getDoc, getDocs, onSnapshot, writeBatch } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js';
+import { getFirestore, collection, doc, getDoc, getDocs, onSnapshot, setDoc, writeBatch } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyAGqOXSz6oAUV6cGFyk2YqwQirzaj9vF2E',
@@ -17,8 +17,12 @@ const db = getFirestore(app);
 const recordsRef = collection(db, 'sharedYardRecords');
 const manifestsRef = collection(db, 'sharedYardManifests');
 const historyRef = collection(db, 'sharedYardHistory');
+const teamMembersRef = collection(db, 'teamMembers');
+const userRolesRef = collection(db, 'userRoles');
 const privateRecordFields = ['consignee', 'loadType', 'vessel', 'voyage'];
-const clerkRoles = ['operations-clerk', 'management'];
+const rolesWithManifestRead = ['operations-clerk', 'field-operator', 'management', 'administrator'];
+const rolesWithManifestWrite = ['operations-clerk', 'administrator'];
+const allowedRoleAssignments = ['disabled', 'field-operator', 'operations-clerk', 'management', 'administrator'];
 let currentUser = null;
 let currentRole = '';
 let stopRecords = null;
@@ -97,7 +101,6 @@ function readHistory(snapshot) {
 function cloudRecord(id, entry, manifests, role) {
   if (entry?.deleted || !entry?.record) return null;
   const base = entry.record;
-  if (role === 'field-operator') return withoutManifest(base);
   const manifest = manifests.get(id)?.manifest;
   if (manifest) return { ...base, ...manifest };
   // Before the migration, consignee and vessel values are still in the old record document.
@@ -106,9 +109,9 @@ function cloudRecord(id, entry, manifests, role) {
 
 function mergeWorkspace(local, remoteRecordsMap, remoteManifestsMap, remoteHistoryMap, role) {
   const readOnly = role === 'management';
-  const sourceRecords = readOnly ? [] : (local.records || []).map(record => role === 'field-operator' ? withoutManifest(record) : record);
+  const sourceRecords = readOnly ? [] : (local.records || []);
   const localRecords = new Map(sourceRecords.map(record => [String(record.id), record]));
-  const localDeleted = readOnly || role === 'field-operator' ? {} : (local.deletedRecords || {});
+  const localDeleted = readOnly ? {} : (local.deletedRecords || {});
   const ids = new Set([...localRecords.keys(), ...Object.keys(localDeleted), ...remoteRecordsMap.keys()]);
   const records = [];
   const deletedRecords = {};
@@ -122,6 +125,16 @@ function mergeWorkspace(local, remoteRecordsMap, remoteManifestsMap, remoteHisto
     let winner = null;
     if (localRecord && remoteRecord) winner = stamp(localRecord.updatedAt) > stamp(remoteRecord.updatedAt) ? localRecord : remoteRecord;
     else winner = localRecord || remoteRecord || null;
+    if (winner && remoteRecord && rolesWithManifestRead.includes(role)) {
+      if (role === 'field-operator') {
+        winner = { ...winner, ...Object.fromEntries(privateRecordFields.map(key => [key, remoteRecord[key] ?? ''])) };
+      } else {
+        winner = { ...winner };
+        for (const key of privateRecordFields) {
+          if (!String(winner[key] ?? '').trim() && String(remoteRecord[key] ?? '').trim()) winner[key] = remoteRecord[key];
+        }
+      }
+    }
     if (winner && (!deletedAt || stamp(winner.updatedAt) > stamp(deletedAt))) records.push(winner);
     else if (deletedAt) deletedRecords[id] = deletedAt;
   }
@@ -148,6 +161,7 @@ async function commitEntries(entries) {
 
 async function pushChanges(data) {
   if (currentRole === 'management') return;
+  const mayWriteManifests = rolesWithManifestWrite.includes(currentRole);
   const recordEntries = [];
   const manifestEntries = [];
   const wantedRecords = new Map();
@@ -157,12 +171,12 @@ async function pushChanges(data) {
     const base = withoutManifest(record);
     const value = { id, record: base, deleted: false, updatedAt: String(record.updatedAt || new Date().toISOString()) };
     wantedRecords.set(id, value);
-    if (currentRole === 'operations-clerk') {
+    if (mayWriteManifests) {
       const manifest = { id, manifest: manifestFrom(record), updatedAt: String(record.importedAt || record.updatedAt || new Date().toISOString()) };
       wantedManifests.set(id, manifest);
     }
   }
-  if (currentRole === 'operations-clerk') {
+  if (mayWriteManifests) {
     for (const [id, deletedAt] of Object.entries(data.deletedRecords || {})) {
       const active = wantedRecords.get(id);
       if (active && stamp(active.updatedAt) > stamp(deletedAt)) continue;
@@ -201,7 +215,7 @@ async function pushChanges(data) {
   await commitEntries(manifestEntries);
   await commitEntries(historyEntries);
   remoteRecords = new Map(wantedRecords);
-  if (currentRole === 'operations-clerk') remoteManifests = new Map(wantedManifests);
+  if (mayWriteManifests) remoteManifests = new Map(wantedManifests);
 }
 
 async function reconcile() {
@@ -228,13 +242,42 @@ function scheduleReconcile() {
 
 async function readCloudCollections() {
   const reads = [getDocs(recordsRef), getDocs(historyRef)];
-  if (clerkRoles.includes(currentRole)) reads.push(getDocs(manifestsRef));
+  if (rolesWithManifestRead.includes(currentRole)) reads.push(getDocs(manifestsRef));
   const snapshots = await Promise.all(reads);
   return {
     records: readRecords(snapshots[0]),
     history: readHistory(snapshots[1]),
-    manifests: clerkRoles.includes(currentRole) ? readManifests(snapshots[2]) : new Map()
+    manifests: rolesWithManifestRead.includes(currentRole) ? readManifests(snapshots[2]) : new Map()
   };
+}
+
+async function ensureTeamMemberProfile(user) {
+  const ref = doc(teamMembersRef, user.uid);
+  const snapshot = await getDoc(ref);
+  const now = new Date().toISOString();
+  const email = String(user.email || '');
+  if (!snapshot.exists()) await setDoc(ref, { email, createdAt: now, updatedAt: now });
+  else if (snapshot.data()?.email !== email) await setDoc(ref, { email, updatedAt: now }, { merge: true });
+}
+
+async function listTeamUsers() {
+  if (!currentUser || currentRole !== 'administrator') throw new Error('Only an Administrator can manage team accounts.');
+  const [members, roles] = await Promise.all([getDocs(teamMembersRef), getDocs(userRolesRef)]);
+  const users = new Map();
+  members.forEach(item => users.set(item.id, { uid: item.id, email: String(item.data()?.email || ''), createdAt: String(item.data()?.createdAt || ''), role: 'disabled' }));
+  roles.forEach(item => {
+    const existing = users.get(item.id) || { uid: item.id, email: '', createdAt: '', role: 'disabled' };
+    existing.role = String(item.data()?.role || 'disabled');
+    users.set(item.id, existing);
+  });
+  return Array.from(users.values()).sort((a, b) => a.email.localeCompare(b.email) || a.uid.localeCompare(b.uid));
+}
+
+async function assignTeamRole(uid, role) {
+  if (!currentUser || currentRole !== 'administrator') throw new Error('Only an Administrator can manage team accounts.');
+  if (!uid || !allowedRoleAssignments.includes(role)) throw new Error('Choose a valid team member and role.');
+  if (uid === currentUser.uid && role !== 'administrator') throw new Error('Assign another Administrator before changing your own role.');
+  await setDoc(doc(userRolesRef, uid), { role });
 }
 
 async function refreshFromServer() {
@@ -263,10 +306,11 @@ async function startSession(user) {
   stopListeners();
   status('syncing');
   try {
+    await ensureTeamMemberProfile(user);
     const roleSnapshot = await getDoc(doc(db, 'userRoles', user.uid));
     const role = roleSnapshot.exists() ? String(roleSnapshot.data()?.role || '').toLowerCase() : '';
-    if (!['operations-clerk', 'field-operator', 'management'].includes(role)) {
-      status('role-required', { role: '', message: 'This account does not have an assigned Container Van Locator role yet. Ask the project administrator to assign one in Firebase.' });
+    if (!['operations-clerk', 'field-operator', 'management', 'administrator'].includes(role)) {
+      status('role-required', { role: '', message: 'This account does not have shared access yet. Ask your team Administrator to assign a role in User management.' });
       return;
     }
     currentRole = role;
@@ -277,7 +321,7 @@ async function startSession(user) {
       recordCache = new Map(Array.from(remoteRecords, ([id, value]) => [id, stable(value)]));
       scheduleReconcile();
     }, error => scheduleReconcileError(error));
-    if (clerkRoles.includes(currentRole)) {
+    if (rolesWithManifestRead.includes(currentRole)) {
       stopManifests = onSnapshot(manifestsRef, snapshot => {
         remoteManifests = readManifests(snapshot);
         manifestCache = new Map(Array.from(remoteManifests, ([id, value]) => [id, stable(value)]));
@@ -291,7 +335,7 @@ async function startSession(user) {
     }, error => scheduleReconcileError(error));
   } catch (error) {
     const denied = error?.code === 'permission-denied' || error?.code === 'firestore/permission-denied';
-    status('error', { message: denied ? 'Firebase denied access under this account’s assigned role. The Operations Clerk account may need to complete the one-time privacy migration first.' : 'Could not connect to the shared yard. Your device copy is safe; check the connection and try again.' });
+    status('error', { message: denied ? 'Firebase denied access under this account’s assigned role. An Administrator or Operations Clerk may need to complete the one-time privacy migration first.' : 'Could not connect to the shared yard. Your device copy is safe; check the connection and try again.' });
   }
 }
 
@@ -308,8 +352,10 @@ window.yardFirebase = {
   createAccount: (email, password) => createUserWithEmailAndPassword(auth, email, password),
   resetPassword: email => sendPasswordResetEmail(auth, email),
   signOut: () => signOut(auth),
+  listTeamUsers,
+  assignTeamRole,
   saveData: () => { if (!currentUser || !currentRole || !collectionReady) return Promise.resolve(); status('syncing'); return scheduleReconcile(); },
-  syncNow: async () => { if (!currentUser) throw new Error('Sign in first'); await startSession(currentUser); if (!currentRole) throw new Error('This account has no assigned role. Ask the project administrator to assign one in Firebase.'); }
+  syncNow: async () => { if (!currentUser) throw new Error('Sign in first'); await startSession(currentUser); if (!currentRole) throw new Error('This account has no shared role. Ask your team Administrator to assign one in User management.'); }
 };
 
 window.addEventListener('online', () => { if (currentUser && currentRole) refreshFromServer().catch(scheduleReconcileError); });

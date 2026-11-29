@@ -8,7 +8,7 @@ service cloud.firestore {
     function hasAssignedRole() {
       return request.auth != null
         && exists(rolePath())
-        && get(rolePath()).data.role in ['operations-clerk', 'field-operator', 'management'];
+        && get(rolePath()).data.role in ['operations-clerk', 'field-operator', 'management', 'administrator'];
     }
 
     function isClerk() {
@@ -21,6 +21,25 @@ service cloud.firestore {
 
     function isManagement() {
       return hasAssignedRole() && get(rolePath()).data.role == 'management';
+    }
+
+    function isAdministrator() {
+      return hasAssignedRole() && get(rolePath()).data.role == 'administrator';
+    }
+
+    function canManageManifests() {
+      return isClerk() || isAdministrator();
+    }
+
+    function validRoleAssignment() {
+      return request.resource.data.keys().hasOnly(['role'])
+        && request.resource.data.role in ['disabled', 'operations-clerk', 'field-operator', 'management', 'administrator'];
+    }
+
+    function validOwnTeamProfile(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email is string;
     }
 
     function privateRecordFields() {
@@ -162,24 +181,45 @@ service cloud.firestore {
     }
 
     match /userRoles/{uid} {
-      allow get: if request.auth != null && request.auth.uid == uid;
-      allow list, create, update, delete: if false;
+      allow get: if request.auth != null && (request.auth.uid == uid || isAdministrator());
+      allow list: if isAdministrator();
+      allow create: if isAdministrator() && validRoleAssignment();
+      allow update: if isAdministrator()
+        && validRoleAssignment()
+        && (request.auth.uid != uid || request.resource.data.role == 'administrator');
+      allow delete: if false;
+    }
+
+    match /teamMembers/{uid} {
+      allow get: if (request.auth != null && request.auth.uid == uid) || isAdministrator();
+      allow list: if isAdministrator();
+      allow create: if validOwnTeamProfile(uid)
+        && request.resource.data.keys().hasOnly(['email', 'createdAt', 'updatedAt'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.createdAt is string
+        && request.resource.data.updatedAt is string;
+      allow update: if validOwnTeamProfile(uid)
+        && request.resource.data.keys().hasOnly(['email', 'createdAt', 'updatedAt'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'updatedAt']);
+      allow delete: if false;
     }
 
     match /sharedYardRecords/{recordId} {
-      allow read: if isClerk() || (hasAssignedRole() && (resource.data.deleted == true || safeBaseRecord(resource.data.record)));
-      allow create: if (isClerk() && validManifestRecordCreate())
-        || (isFieldOperator() && validOpeningStockCreate());
-      allow update: if (isFieldOperator() && validFieldOperatorUpdate())
-        || (isClerk() && validClerkManifestUpdate())
-        || (isClerk() && validTombstoneUpdate());
+      allow read: if canManageManifests() || (hasAssignedRole() && (resource.data.deleted == true || safeBaseRecord(resource.data.record)));
+      allow create: if (canManageManifests() && validManifestRecordCreate())
+        || ((isFieldOperator() || isAdministrator()) && validOpeningStockCreate());
+      allow update: if ((isFieldOperator() || isAdministrator()) && validFieldOperatorUpdate())
+        || (canManageManifests() && validClerkManifestUpdate())
+        || (canManageManifests() && validTombstoneUpdate());
       allow delete: if false;
     }
 
     match /sharedYardManifests/{manifestId} {
-      allow read: if isClerk() || isManagement();
-      allow create, update: if isClerk() && validManifestDocument();
-      allow delete: if isClerk();
+      allow read: if hasAssignedRole();
+      allow create, update: if canManageManifests() && validManifestDocument();
+      allow delete: if canManageManifests();
     }
 
     match /sharedYardHistory/{eventId} {
@@ -189,8 +229,8 @@ service cloud.firestore {
           'incoming-full', 'opening-stock', 'put-away', 'stack-move', 'location-move',
           'withdrawal', 'cy-stripped', 'yard-bypassed', 'yard-received', 'status-change', 'guide-update'
         ]
-        && (isClerk() || isFieldOperator());
-      allow update: if isClerk()
+        && (isClerk() || isFieldOperator() || isAdministrator());
+      allow update: if (isClerk() || isAdministrator())
         && resource.data.id == request.resource.data.id
         && validHistoryEvent()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['event']);

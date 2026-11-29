@@ -430,6 +430,15 @@
     .dashboard-actions select { min-height:34px; max-width:150px; border:1px solid #dce1dc; border-radius:5px; background:white; color:#38413b; font-size:11px; padding:0 6px; }
     .dashboard-empty { padding:24px 14px; text-align:center; color:#737d76; }
     .dashboard-role-note { margin:0 0 10px; padding:8px 10px; border:1px solid #eadcae; border-radius:5px; background:#fff9e9; color:#695521; font-size:11px; line-height:1.4; }
+    .team-users-table { width:100%; border-collapse:collapse; min-width:500px; }
+    .team-users-table th,.team-users-table td { padding:10px 12px; border-bottom:1px solid #edf0ed; text-align:left; vertical-align:middle; }
+    .team-users-table th { color:#707a73; font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; }
+    .team-role-select { min-height:40px; min-width:170px; border:1px solid #dce1dc; border-radius:5px; background:white; padding:0 8px; color:#303a33; }
+    .team-role-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:0 12px 12px; }
+    .team-role-grid > div { display:grid; gap:4px; padding:10px; border:1px solid #e7ebe7; border-radius:5px; }
+    .team-role-grid span { color:#737d76; font-size:11px; line-height:1.45; }
+    .team-role-guide { margin-top:12px; }
+    .team-role-guide > .panel-title { padding:12px 12px 0; }
     .dashboard-import { margin:10px 12px; }
     .role-readonly #yardPage .record-actions { display:none; }
     .role-readonly #yardPage .stack-slot[data-yard-section], .role-readonly #finderPage .stack-slot[data-yard-section] { pointer-events:none; }
@@ -437,6 +446,7 @@
     @media(max-width:1000px) { .dashboard-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } .dashboard-row { grid-template-columns:1fr 1.4fr 1fr; } .dashboard-actions { grid-column:1/-1; justify-content:flex-start; } }
     @media(max-width:760px) { .dashboard-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; } .dashboard-card { min-height:70px; padding:9px; } .dashboard-row { grid-template-columns:1fr 1fr; gap:7px; padding:10px; } .dashboard-actions { grid-column:1/-1; } .dashboard-actions .btn,.dashboard-actions select { min-height:42px; } .dashboard-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } .dashboard-filter input,.dashboard-filter select { min-width:0; width:100%; min-height:42px; } }
     @media(max-width:420px) { .dashboard-card-count { font-size:20px; } .dashboard-card-foot { font-size:9px; } .dashboard-row { grid-template-columns:1fr; } .dashboard-row > * { grid-column:1/-1 !important; } .dashboard-actions { justify-content:flex-start; } .dashboard-actions select { max-width:none; flex:1 1 145px; } }
+    @media(max-width:600px) { .team-role-grid { grid-template-columns:1fr; } .team-role-select { min-width:145px; width:100%; } .team-users-table td,.team-users-table th { padding:8px 6px; } }
     .record-meta { display: block; margin-top: 3px; color: #7a837d; font-size: 9px; line-height: 1.35; }
     .inventory-row { align-items: flex-start; }
     .inventory-primary { flex: 1 1 150px; }
@@ -707,6 +717,7 @@
         <button class="nav-btn" data-page="manual"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 5.5h16v13H4z" stroke-linejoin="round"/><path d="M8 9h8M8 12h4m4 0v5m-2.5-2.5h5" stroke-linecap="round"/></svg>Add vans</button>
         <button class="nav-btn" data-page="help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 4.3 1.7c-1.2 1.1-1.9 1.5-1.9 3M12 17.5v.1" stroke-linecap="round"/></svg>App guide</button>
         <button class="nav-btn" data-page="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6h16M4 12h16M4 18h10" stroke-linecap="round"/><circle cx="18" cy="18" r="3.4"/><path d="M18 16.5V18l1.1.8" stroke-linecap="round"/></svg>History</button>
+        <button class="nav-btn hidden" data-page="users"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c.4-3.2 2.2-5 5.5-5s5.1 1.8 5.5 5M17 8h4m-2-2v4m-3 5.5c2.6.4 4 2.1 4.5 4.5" stroke-linecap="round"/></svg>User management</button>
       </nav>
       <div class="sidebar-spacer"></div>
       <div class="storage-card"><div class="storage-top"><i class="storage-dot"></i> <span id="storageTitle">Saved on this device</span></div><div class="storage-copy" id="storageCopy">Sign in to keep this yard list synced with the team.</div></div>
@@ -736,10 +747,11 @@
         <section id="shiftPage" class="hidden"></section>
         <section id="manualPage" class="hidden"></section>
         <section id="historyPage" class="hidden"></section>
+        <section id="usersPage" class="hidden"></section>
         <section id="helpPage" class="hidden">
           <div class="page-head"><div><div class="eyebrow">How to use the workspace</div><h1>App guide</h1><p class="page-desc">A practical walkthrough of importing a loading guide, locating vans, updating yard positions, and sharing your records.</p></div></div>
-          <div class="guide-intro"><strong>Dashboard workflow.</strong> <b>New imports</b> shows the latest uploaded manifest batch; <b>Master list</b> shows every van; the other cards show <b>Yard received</b>, <b>Yard bypassed</b>, <b>CY Stripped</b>, and <b>Withdrawn</b>. Open a card to filter by date, vessel, voyage, van, or consignee. A Field Operator can assign a location before arrival (Pre-assigned), then change the status to Yard received after physical arrival. Use Yard bypassed for a manifest van that did not enter the yard. Unassigned imports are automatically marked Yard bypassed after 72 hours; the check runs when the app is open. Status colors: amber = Awaiting location, dashed light blue = Pre-assigned, green = Yard received, gray = Yard bypassed, purple = CY Stripped, and muted red = Withdrawn. Operations Clerk accounts can import manifests; Field Operators can update yard locations and statuses; Management accounts can review records. Firebase rules enforce these permissions for shared cloud records. Account roles are assigned by the project administrator in Firebase, and accounts without a role cannot access shared records. Signed-out work stays local to that browser.</div>
-          <nav class="guide-toc" aria-label="Guide topics"><a href="#guide-start">Getting started</a><a href="#guide-import">Import guide</a><a href="#guide-existing">Existing yard stock</a><a href="#guide-yard">Yard map</a><a href="#guide-search">Finder</a><a href="#guide-shift">Move vans</a><a href="#guide-status">Status and history</a><a href="#guide-picking">Picking tags</a><a href="#guide-share">Save and share</a></nav>
+          <div class="guide-intro"><strong>Dashboard workflow.</strong> <b>New imports</b> shows the latest uploaded manifest batch; <b>Master list</b> shows every van; the other cards show <b>Yard received</b>, <b>Yard bypassed</b>, <b>CY Stripped</b>, and <b>Withdrawn</b>. Open a card to filter by date, vessel, voyage, van, or consignee. A Field Operator can assign a location before arrival (Pre-assigned), then change the status to Yard received after physical arrival. Field Operators can see consignee, vessel, voyage, and load type to support yard work. Use Yard bypassed for a manifest van that did not enter the yard. Unassigned imports are automatically marked Yard bypassed after 72 hours; the check runs when the app is open. Status colors: amber = Awaiting location, dashed light blue = Pre-assigned, green = Yard received, gray = Yard bypassed, purple = CY Stripped, and muted red = Withdrawn. Operations Clerks can import manifests; Field Operators can update yard locations and statuses; Management can review records; Administrators can use all app functions and assign roles. Each account has its own role, and multiple accounts can share the same role. After the first Administrator is assigned in Firebase, account roles can be managed in the app's User management page. Signed-out work stays local to that browser.</div>
+          <nav class="guide-toc" aria-label="Guide topics"><a href="#guide-start">Getting started</a><a href="#guide-import">Import guide</a><a href="#guide-existing">Existing yard stock</a><a href="#guide-yard">Yard map</a><a href="#guide-search">Finder</a><a href="#guide-shift">Move vans</a><a href="#guide-status">Status and history</a><a href="#guide-picking">Picking tags</a><a href="#guide-accounts">Roles and accounts</a><a href="#guide-share">Save and share</a></nav>
 
           <section class="panel guide-section" id="guide-start"><h2>1. A complete yard workflow</h2><p>Follow these steps when a new loading guide arrives or when you need to update van locations.</p><div class="guide-steps">
             <div class="guide-step"><i class="guide-step-number">1</i><strong>Import the guide</strong><span>Upload an Excel/CSV file or select loading-guide photos on the Dashboard page.</span></div>
@@ -775,8 +787,13 @@
 
           <section class="panel guide-section" id="guide-picking"><h2>8. Print a picking tag</h2><ol><li>Open the van’s block in Yard view.</li><li>Find the van in the inventory list and choose <b>Picking tag</b>.</li><li>Enter the FL operator name. This field is manually inputted.</li><li>Choose <b>Print picking tag</b> and print or save it from the device’s print dialog.</li></ol><p>The tag includes date, van number, consignee, FCL/LCL type, voyage, vessel, bay, block, stack and position, plus the FL operator.</p></section>
 
-          <section class="panel guide-section" id="guide-share"><h2>9. Save, back up, share, and install</h2><div class="guide-grid">
-            <div class="guide-detail"><strong>Shared sign-in, sync, and roles</strong><p>Each person first creates an account with Sign in. After that account appears in Firebase Authentication → Users, the project administrator copies its UID. In Firestore, create a <code>userRoles</code> collection, use that exact UID as the document ID, and add a string field named <code>role</code> with one exact value: <code>operations-clerk</code>, <code>field-operator</code>, or <code>management</code>. An account needs that document before it can sync. Start with the Operations Clerk account on the device with the intended current records; its first sync moves consignee, load type, vessel, and voyage into the restricted manifest collection and removes those details from the shared yard records. Field Operators can then sync yard locations and statuses, but cannot read manifest details or upload loading guides. Management can review the full data but cannot edit it. Accounts without a role cannot access shared cloud data. Signed-out work stays only in that browser.</p></div>
+          <section class="panel guide-section" id="guide-accounts"><h2>9. Team accounts and roles</h2><div class="guide-grid">
+            <div class="guide-detail"><strong>In-app role assignment</strong><p>Every teammate creates an account and signs in once. An Administrator can then open <b>User management</b> and choose a role for that account. The page supports any number of people in each role; each person has their own account and role record. Changes take effect after the person signs in again. The first Administrator is assigned once by the project owner in Firebase before in-app role management is available.</p></div>
+            <div class="guide-detail"><strong>Role permissions</strong><p><b>Field Operator:</b> sees consignee, vessel, voyage, and load type, and can assign locations, move vans, and update yard statuses. <b>Operations Clerk:</b> uploads and refreshes loading guides and handles manifest details. <b>Management:</b> reviews the full records but cannot change them. <b>Administrator:</b> can use all app functions and assign roles. <b>No shared access:</b> account can sign in but cannot access shared yard data.</p></div>
+            <div class="guide-detail"><strong>Initial private-data migration</strong><p>The first Administrator sync moves consignee, load type, vessel, and voyage into the manifest collection and removes them from the shared yard records. Field Operators can then sync and see those details through the manifest collection. Keep an authorized Operations Clerk or Administrator assigned for future loading guide uploads.</p></div>
+          </div><div class="walkthrough-note">Give Administrator access only to a trusted account. Firebase rules prevent an account from granting itself a role.</div></section>
+
+          <section class="panel guide-section" id="guide-share"><h2>10. Save, back up, share, and install</h2><div class="guide-grid">
             <div class="guide-detail"><strong>JSON backup</strong><p>Choose Backup and keep the downloaded JSON file somewhere safe. Import that file later to restore or merge van records and History.</p></div>
             <div class="guide-detail"><strong>Share snapshot</strong><p>Share snapshot creates a link with a copy of the current records and History. The recipient can view it and choose Save to this device. It is a point-in-time copy, not live syncing; later changes require a new link.</p></div>
             <div class="guide-detail"><strong>Android, laptop, and tablet</strong><p>Open the HTTPS app link on Android in Chrome, then choose <b>⋮ → Install app</b> or <b>Add to Home screen</b>. The same link works on laptop/desktop. Tablets can rotate to landscape. No separate APK is required.</p></div>
@@ -809,18 +826,17 @@
       const blocksFor = section => Array.from({ length: SECTION_BY_KEY[section]?.blocks || 0 }, (_, i) => String(i + 1).padStart(2, '0'));
       const STACK_CAPACITIES = [4,4,4,3];
       const PAGE_SIZE = 15;
-      const state = { records: [], history: [], deletedRecords: {}, firebaseUser: false, firebaseRole: '', page: 'loading', loadingPage: 1, dashboardCategory: '', dashboardFrom: '', dashboardTo: '', dashboardVessel: '', dashboardVoyage: '', dashboardQuery: '', dashboardPage: 1, selectedBay: 'A', selectedFace: '', selectedBlock: '01', manualSection: 'A', manualBlock: '01', manualSlot: '', manualDraft: { van:'', consignee:'', vessel:'', voyage:'', loadType:'' }, manualClearDraft: false, loadingFilter: 'all', historyFilter: 'all', historyVanId: '', pendingRows: null, pendingFile: '', sharedSnapshot: false, photoObjectUrl: null, ocrRunning: false, shiftFromSection: 'A', shiftToSection: 'A', shiftFromScroll: 0, shiftToScroll: 0, highlightRecordId: '', finderQuery: '', finderRecordId: '', finderKeypadOpen: true, finderAlphaMode: false, migratedLocationCount: 0 };
+      const state = { records: [], history: [], deletedRecords: {}, firebaseUser: false, firebaseRole: '', page: 'loading', teamUsers: [], teamUsersLoading: false, teamUsersError: '', loadingPage: 1, dashboardCategory: '', dashboardFrom: '', dashboardTo: '', dashboardVessel: '', dashboardVoyage: '', dashboardQuery: '', dashboardPage: 1, selectedBay: 'A', selectedFace: '', selectedBlock: '01', manualSection: 'A', manualBlock: '01', manualSlot: '', manualDraft: { van:'', consignee:'', vessel:'', voyage:'', loadType:'' }, manualClearDraft: false, loadingFilter: 'all', historyFilter: 'all', historyVanId: '', pendingRows: null, pendingFile: '', sharedSnapshot: false, photoObjectUrl: null, ocrRunning: false, shiftFromSection: 'A', shiftToSection: 'A', shiftFromScroll: 0, shiftToScroll: 0, highlightRecordId: '', finderQuery: '', finderRecordId: '', finderKeypadOpen: true, finderAlphaMode: false, migratedLocationCount: 0 };
       let knownRecordIds = new Set();
       let tesseractLoadPromise = null;
       const $ = (selector, root = document) => root.querySelector(selector);
       const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
       const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       const norm = value => String(value ?? '').trim().toLocaleLowerCase().replace(/[\s_\-./()]+/g, '');
-      const canUploadGuide = () => !state.firebaseUser || state.firebaseRole === 'operations-clerk';
-      const canOperateYard = () => !state.firebaseUser || state.firebaseRole === 'field-operator';
-      const roleLabel = role => ({ 'operations-clerk':'Operations Clerk','field-operator':'Field Operator','management':'Management' })[role] || 'No role assigned';
-      function hideManifestDetails(record) { return { ...record, consignee:'', loadType:'FCL', vessel:'', voyage:'' }; }
-      function hideManifestHistory(event) { const value = { ...event }; delete value.consignee; delete value.loadType; delete value.vessel; delete value.voyage; return value; }
+      const isAdministrator = () => state.firebaseUser && state.firebaseRole === 'administrator';
+      const canUploadGuide = () => !state.firebaseUser || ['operations-clerk','administrator'].includes(state.firebaseRole);
+      const canOperateYard = () => !state.firebaseUser || ['field-operator','administrator'].includes(state.firebaseRole);
+      const roleLabel = role => ({ 'operations-clerk':'Operations Clerk','field-operator':'Field Operator','management':'Management','administrator':'Administrator','disabled':'No shared access' })[role] || 'No role assigned';
       function combineConsignees(first, second) {
         const values = [...String(first || '').split(';'), ...String(second || '').split(';')].map(v => v.trim()).filter(Boolean);
         const seen = new Set(); return values.filter(v => { const key = norm(v); if (!key || seen.has(key)) return false; seen.add(key); return true; }).join('; ');
@@ -980,9 +996,11 @@
         addHistory(eventType, record, `${before} → ${locationDetail(record)}`, before);
         return true;
       }
-      function render() { renderLoading(); renderYard(); renderFinder(); renderShift(); renderManual(); renderHistory(); updateNav(); }
+      function render() { renderLoading(); renderYard(); renderFinder(); renderShift(); renderManual(); renderHistory(); if (state.page === 'users') renderTeamUsers(); updateNav(); }
       function canAccessPage(page) {
+        if (page === 'users') return !!isAdministrator();
         if (!state.firebaseUser || !state.firebaseRole) return true;
+        if (state.firebaseRole === 'administrator') return true;
         if (state.firebaseRole === 'field-operator') return true;
         if (state.firebaseRole === 'operations-clerk' || state.firebaseRole === 'management') return ['loading','yard','finder','help','history'].includes(page);
         return page === 'help' || page === 'loading';
@@ -996,8 +1014,48 @@
         $('#shiftPage').classList.toggle('hidden', state.page !== 'shift');
         $('#manualPage').classList.toggle('hidden', state.page !== 'manual');
         $('#historyPage').classList.toggle('hidden', state.page !== 'history');
+        $('#usersPage').classList.toggle('hidden', state.page !== 'users');
         $('#helpPage').classList.toggle('hidden', state.page !== 'help');
-        $('#crumbPage').textContent = ({ loading: 'Dashboard', yard: 'Yard view', finder: 'Finder', shift: 'Quick shift', manual: 'Add vans', history: 'History', help: 'App guide' })[state.page] || 'Dashboard';
+        $('#crumbPage').textContent = ({ loading: 'Dashboard', yard: 'Yard view', finder: 'Finder', shift: 'Quick shift', manual: 'Add vans', history: 'History', users: 'User management', help: 'App guide' })[state.page] || 'Dashboard';
+      }
+      const assignedRoleOptions = [
+        ['disabled','No shared access'],
+        ['field-operator','Field Operator'],
+        ['operations-clerk','Operations Clerk'],
+        ['management','Management'],
+        ['administrator','Administrator']
+      ];
+      function renderTeamUsers() {
+        const page = $('#usersPage');
+        if (!isAdministrator()) { page.innerHTML = ''; return; }
+        const currentUid = window.yardFirebase?.currentUser()?.uid || '';
+        const optionsFor = user => assignedRoleOptions.map(([value,label]) => `<option value="${value}" ${user.role === value ? 'selected' : ''}>${label}</option>`).join('');
+        const rows = state.teamUsers.map(user => {
+          const ownAdmin = user.uid === currentUid;
+          const account = user.email ? escapeHtml(user.email) : `<span class="record-meta">${escapeHtml(user.uid)} · sign in once to show email</span>`;
+          return `<tr><td><strong>${account}</strong></td><td><select class="team-role-select" data-team-role="${escapeHtml(user.uid)}" aria-label="Role for ${escapeHtml(user.email || user.uid)}" ${ownAdmin ? 'disabled' : ''}>${optionsFor(user)}</select></td><td>${ownAdmin ? '<span class="record-meta">Your Administrator access is protected here.</span>' : `<button class="btn small" type="button" data-save-team-role="${escapeHtml(user.uid)}">Save role</button>`}</td></tr>`;
+        }).join('');
+        const body = state.teamUsersLoading ? '<div class="empty-state">Loading team accounts…</div>' : state.teamUsersError ? `<div class="empty-state">${escapeHtml(state.teamUsersError)}</div>` : rows ? `<div class="table-scroll"><table class="team-users-table"><thead><tr><th>Account</th><th>Role</th><th>Action</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty-state">No accounts registered yet. Accounts appear after the person signs in once.</div>';
+        page.innerHTML = `<div class="page-head"><div><div class="eyebrow">Team access</div><h1>User management</h1><p class="page-desc">Assign access for signed-up team accounts. Multiple people can share the same role.</p></div><div class="head-actions"><button class="btn" id="refreshTeamUsers">Refresh list</button></div></div><div class="panel"><div class="panel-head"><div><div class="panel-title">Team accounts</div><div class="panel-sub">Accounts must create an app account and sign in once before they appear. Role changes take effect on their next sign-in or sync refresh.</div></div></div>${body}</div><div class="panel team-role-guide"><div class="panel-title">Role access</div><div class="team-role-grid"><div><strong>Field Operator</strong><span>See consignee, vessel, voyage, and load type; assign locations, move vans, and update statuses.</span></div><div><strong>Operations Clerk</strong><span>Upload and refresh loading guides, manage manifest details, and run the initial privacy migration.</span></div><div><strong>Management</strong><span>Review all manifest and yard details; changes are read-only.</span></div><div><strong>Administrator</strong><span>Use all app functions and assign roles to team accounts.</span></div><div><strong>No shared access</strong><span>Sign-in is allowed, but shared yard records remain unavailable.</span></div></div></div><p class="record-meta">The first Administrator must be assigned once in Firebase by the project owner. After that, use this page for role changes. Give Administrator access only to a trusted account.</p>`;
+        $('#refreshTeamUsers')?.addEventListener('click', () => refreshTeamUsers());
+        $$('[data-save-team-role]').forEach(button => button.addEventListener('click', async () => {
+          const user = state.teamUsers.find(item => item.uid === button.dataset.saveTeamRole);
+          const select = $(`[data-team-role="${button.dataset.saveTeamRole}"]`);
+          if (!user || !select || select.value === user.role) { toast('Choose a different role first'); return; }
+          const newRole = select.value;
+          const access = ({ disabled:'This account will lose shared yard access.', 'field-operator':'This account can see consignee and vessel details and manage yard locations and statuses.', 'operations-clerk':'This account can see private manifest details and upload or refresh loading guides.', management:'This account can read all yard and manifest details.', administrator:'This account can use all app functions and assign roles to other accounts.' })[newRole];
+          if (!window.confirm(`Assign ${user.email || user.uid} as ${roleLabel(newRole)}? ${access}`)) return;
+          button.disabled = true;
+          try { await window.yardFirebase.assignTeamRole(user.uid,newRole); await refreshTeamUsers(); toast(`${roleLabel(newRole)} role saved. It takes effect after that account signs in again.`); }
+          catch (error) { button.disabled = false; toast(firebaseErrorMessage(error)); }
+        }));
+      }
+      async function refreshTeamUsers() {
+        if (!isAdministrator()) { toast('Only an Administrator can manage accounts'); return; }
+        state.teamUsersLoading = true; state.teamUsersError = ''; renderTeamUsers();
+        try { state.teamUsers = await window.yardFirebase.listTeamUsers(); }
+        catch (error) { state.teamUsersError = firebaseErrorMessage(error); }
+        finally { state.teamUsersLoading = false; renderTeamUsers(); }
       }
       function newestImportRecords() {
         const batched = state.records.filter(record => record.importBatchId);
@@ -1070,13 +1128,15 @@
           : state.firebaseRole === 'operations-clerk'
             ? '<strong>Operations Clerk:</strong> You can upload and refresh loading guides. Yard location and status actions are reserved for Field Operators.'
             : state.firebaseRole === 'field-operator'
-              ? '<strong>Field Operator:</strong> You can place vans, update yard status, and move stack positions. Manifest upload is restricted to Operations Clerks; consignee and vessel details are hidden for your account.'
+              ? '<strong>Field Operator:</strong> You can see consignee, vessel, voyage, and load type details, place vans, update yard status, and move stack positions. Manifest uploads are restricted to Operations Clerks and Administrators.'
               : state.firebaseRole === 'management'
                 ? '<strong>Management:</strong> Dashboard and yard data are read-only. Uploads and yard changes are restricted to their assigned roles.'
+                : state.firebaseRole === 'administrator'
+                  ? '<strong>Administrator:</strong> You can use all app functions and assign roles in User management.'
               : '<strong>Access pending:</strong> This account has no assigned role yet, so it cannot read or change shared cloud data.';
         const importPanel = canUploadGuide()
           ? '<div class="panel"><div class="panel-head"><div><div class="panel-title">New imports</div><div class="panel-sub">Upload a loading guide to add or refresh van manifest details. New vans start as Awaiting location.</div></div><span class="panel-meta">' + total.toLocaleString() + ' total records</span></div><div class="dropzone dashboard-import" id="dropzone"><div class="drop-icon">' + icon('upload') + '</div><div class="drop-copy"><strong>Drop a loading guide here</strong><span>Excel / CSV, or select guide photos · JPG, PNG, WEBP</span></div><span class="drop-hint">or</span><button class="btn small" id="browseBtn">Browse files</button></div><div class="panel-sub" style="padding:0 14px 12px">Multiple consignee names for one van are combined and marked LCL. Existing yard locations and statuses remain in place when a guide refreshes a record.</div></div>'
-          : '<div class="panel"><div class="panel-head"><div><div class="panel-title">New imports</div><div class="panel-sub">Loading guide uploads are available to the assigned Operations Clerk account only.</div></div></div><div class="panel-sub" style="padding:0 14px 12px">Sign in with an Operations Clerk account to upload a manifest. JSON backups can be restored while signed out.</div></div>';
+          : '<div class="panel"><div class="panel-head"><div><div class="panel-title">New imports</div><div class="panel-sub">Loading guide uploads are reserved for Operations Clerks and Administrators.</div></div></div><div class="panel-sub" style="padding:0 14px 12px">Sign in with an Operations Clerk or Administrator account to upload a manifest. JSON backups can be restored while signed out.</div></div>';
         $('#loadingPage').innerHTML = '<div class="page-head"><div><div class="eyebrow">Yard operations overview</div><h1>Dashboard</h1><p class="page-desc">Review new manifests, yard receipts, and current van status.</p></div><div class="head-actions"><button class="btn" id="exportBtn">' + icon('download') + 'Backup</button><button class="btn primary" id="shareBtn">' + icon('share') + 'Share snapshot</button></div></div><div class="dashboard-role-note">' + roleNote + '</div><div class="dashboard-grid">' + cards + '</div>' + importPanel + detail;
         bindLoadingEvents();
       }
@@ -1562,7 +1622,7 @@
         $('#historyExport')?.addEventListener('click', exportBackup);
       }
       let draggedVanId = '';
-      function setPage(page) { if (!canAccessPage(page)) { toast('This page is not available for the assigned role'); return; } state.page = page; updateNav(); if (page === 'yard') renderYard(); else if (page === 'finder') renderFinder(); else if (page === 'shift') renderShift(); else if (page === 'manual') renderManual(); else if (page === 'history') renderHistory(); else if (page !== 'help') renderLoading(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+      function setPage(page) { if (!canAccessPage(page)) { toast('This page is not available for the assigned role'); return; } state.page = page; updateNav(); if (page === 'yard') renderYard(); else if (page === 'finder') renderFinder(); else if (page === 'shift') renderShift(); else if (page === 'manual') renderManual(); else if (page === 'history') renderHistory(); else if (page === 'users') refreshTeamUsers(); else if (page === 'loading') renderLoading(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
       function toast(message) { const el = $('#toast'); el.textContent = message; el.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.remove('show'), 2600); }
       function exportBackup() {
         const blob = new Blob([JSON.stringify({ app: 'Container Van Locator', version: 3, exportedAt: new Date().toISOString(), records: state.records, history: state.history, deletedRecords: state.deletedRecords }, null, 2)], { type: 'application/json' });
@@ -1609,13 +1669,14 @@
         const user = service.currentUser();
         if (user) {
           const role = service.currentRole();
-          const roleCopy = role === 'operations-clerk' ? 'You can upload and refresh manifests. Yard changes are reserved for Field Operators.' : role === 'field-operator' ? 'You can place and move vans and update yard statuses. Manifest uploads are reserved for Operations Clerks. Consignee and vessel details are hidden for your account.' : role === 'management' ? 'You can review the full manifest and yard records. Manifest uploads and yard changes are read-only.' : 'This account has no assigned role. Ask the project administrator to assign one before using shared sync.';
-          modal(`<div class="modal-head"><div><h2>Shared yard account</h2><p>Signed in as ${escapeHtml(user.email || 'team member')}</p></div><button class="icon-btn close-modal">×</button></div><div class="modal-body"><p class="modal-info"><strong>${escapeHtml(roleLabel(role))}</strong><br>${escapeHtml(roleCopy)}</p><div class="modal-actions"><button class="btn" id="syncNowBtn">Sync now</button><button class="btn danger" id="signOutBtn">Sign out</button></div></div>`);
+          const roleCopy = role === 'operations-clerk' ? 'You can upload and refresh manifests. Yard changes are reserved for Field Operators.' : role === 'field-operator' ? 'You can see consignee, vessel, voyage, and load type details, place and move vans, and update yard statuses.' : role === 'management' ? 'You can review the full manifest and yard records. Manifest uploads and yard changes are read-only.' : role === 'administrator' ? 'You can use all app functions and assign roles to signed-up team accounts.' : 'This account has no shared access yet. Ask an Administrator to assign a role in User management.';
+          modal(`<div class="modal-head"><div><h2>Shared yard account</h2><p>Signed in as ${escapeHtml(user.email || 'team member')}</p></div><button class="icon-btn close-modal">×</button></div><div class="modal-body"><p class="modal-info"><strong>${escapeHtml(roleLabel(role))}</strong><br>${escapeHtml(roleCopy)}</p><div class="modal-actions"><button class="btn" id="syncNowBtn">Sync now</button>${role === 'administrator' ? '<button class="btn" id="manageUsersBtn">User management</button>' : ''}<button class="btn danger" id="signOutBtn">Sign out</button></div></div>`);
           $('#syncNowBtn').addEventListener('click', async () => { try { await service.syncNow(); toast('Shared yard is up to date'); closeModal(); } catch (error) { toast(firebaseErrorMessage(error)); } });
+          $('#manageUsersBtn')?.addEventListener('click', () => { closeModal(); setPage('users'); });
           $('#signOutBtn').addEventListener('click', async () => { try { await service.signOut(); closeModal(); } catch (error) { toast(firebaseErrorMessage(error)); } });
           return;
         }
-        modal(`<div class="modal-head"><div><h2>Sign in to sync</h2><p>Use the same role-assigned account on each device.</p></div><button class="icon-btn close-modal">×</button></div><div class="modal-body"><div class="field"><label for="accountEmail">Email</label><input id="accountEmail" type="email" autocomplete="username" placeholder="name@example.com"></div><div class="field"><label for="accountPassword">Password</label><input id="accountPassword" type="password" autocomplete="current-password" placeholder="At least 6 characters"></div><p class="modal-info">A project administrator must assign each account the Operations Clerk, Field Operator, or Management role in Firebase. Creating an account does not grant access to the shared yard.</p><div class="modal-actions"><button class="btn" id="createAccountBtn">Create account</button><button class="btn primary" id="signInBtn">Sign in</button></div><button class="btn text small" id="resetPasswordBtn" type="button">Reset password</button></div>`);
+        modal(`<div class="modal-head"><div><h2>Sign in to sync</h2><p>Use the same account on each device.</p></div><button class="icon-btn close-modal">×</button></div><div class="modal-body"><div class="field"><label for="accountEmail">Email</label><input id="accountEmail" type="email" autocomplete="username" placeholder="name@example.com"></div><div class="field"><label for="accountPassword">Password</label><input id="accountPassword" type="password" autocomplete="current-password" placeholder="At least 6 characters"></div><p class="modal-info">Creating an account does not grant access automatically. Ask an Administrator to assign a role in User management. New accounts appear there after signing in once.</p><div class="modal-actions"><button class="btn" id="createAccountBtn">Create account</button><button class="btn primary" id="signInBtn">Sign in</button></div><button class="btn text small" id="resetPasswordBtn" type="button">Reset password</button></div>`);
         const email = () => $('#accountEmail').value.trim(), password = () => $('#accountPassword').value;
         $('#signInBtn').addEventListener('click', async () => { try { await service.signIn(email(),password()); closeModal(); } catch (error) { toast(firebaseErrorMessage(error)); } });
         $('#createAccountBtn').addEventListener('click', async () => { try { await service.createAccount(email(),password()); closeModal(); toast('Account created. Connecting to the shared yard…'); } catch (error) { toast(firebaseErrorMessage(error)); } });
@@ -1624,12 +1685,7 @@
       function updateCloudStatus(detail = {}) {
         const priorUser = state.firebaseUser, priorRole = state.firebaseRole;
         state.firebaseUser = !!detail.user; state.firebaseRole = detail.role || '';
-        if (state.firebaseUser && state.firebaseRole === 'field-operator' && priorRole !== 'field-operator') {
-          state.records = state.records.map(hideManifestDetails);
-          state.history = state.history.map(hideManifestHistory);
-          save(true);
-        }
-        $('.app').classList.toggle('role-readonly', !!state.firebaseUser && state.firebaseRole !== 'field-operator');
+        $('.app').classList.toggle('role-readonly', !!state.firebaseUser && !canOperateYard());
         const status = detail.status || 'local', text = ({ loading:'Connecting…', local:'Local workspace', syncing:'Syncing shared yard…', synced:'Shared and up to date', offline:'Offline · saved here', error:'Sync needs attention', 'role-required':'Role required' })[status] || 'Local workspace';
         const indicator = $('#topSyncStatus'); if (indicator) { indicator.dataset.state = status; $('#syncStatusText').textContent = text; }
         const button = $('#accountBtn'); if (button) { button.textContent = detail.user ? 'Account' : 'Sign in'; button.title = detail.user ? `${detail.user.email || 'Team member'} · ${roleLabel(state.firebaseRole)}` : 'Sign in to enable shared syncing'; button.setAttribute('aria-label',button.title); }
