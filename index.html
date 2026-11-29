@@ -2010,12 +2010,12 @@
       document.addEventListener('keydown', e => { if (e.key === '/' && !/input|textarea|select/i.test(document.activeElement.tagName)) { e.preventDefault(); (state.page === 'finder' ? $('#finderQuery') : $('#globalSearch'))?.focus(); } if (e.key === 'Escape') closeModal(); });
       $('#saveShared').addEventListener('click', () => { save(); state.sharedSnapshot = false; $('#sharedBanner').classList.remove('show'); history.replaceState(null, '', location.href.split('#')[0]); toast('Shared snapshot saved on this device'); render(); });
       $('#dismissShared').addEventListener('click', () => { state.sharedSnapshot = false; loadSaved(); $('#sharedBanner').classList.remove('show'); history.replaceState(null, '', location.href.split('#')[0]); render(); });
-      if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('./sw.js').catch(() => {});
+      if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('./sw.js?v=18', { updateViaCache: 'none' }).catch(() => {});
       loadSaved(); render();
       window.setInterval(() => { if (applyAutoBypass()) render(); }, 5 * 60 * 1000);
       decodeShared().then(() => { if (state.sharedSnapshot) { state.page = 'yard'; const first = assignedRecords()[0]; if (first) { state.selectedBay = first.bay; state.selectedFace = first.face || ''; state.selectedBlock = first.block; } render(); } });
     })();
   </script>
-  <script type="module" src="./firebase-sync.js"></script>
+  <script type="module" src="./firebase-sync.js?v=18"></script>
 </body>
 </html>
