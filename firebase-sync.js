@@ -148,14 +148,19 @@ function mergeWorkspace(local, remoteRecordsMap, remoteManifestsMap, remoteHisto
   };
 }
 
-async function commitEntries(entries) {
+async function commitEntries(entries, collectionName) {
   for (let start = 0; start < entries.length; start += 400) {
     const batch = writeBatch(db);
     for (const entry of entries.slice(start, start + 400)) {
       if (entry.delete) batch.delete(entry.ref);
       else batch.set(entry.ref, entry.value);
     }
-    await batch.commit();
+    try {
+      await batch.commit();
+    } catch (error) {
+      error.collectionName = collectionName;
+      throw error;
+    }
   }
 }
 
@@ -192,14 +197,12 @@ async function pushChanges(data) {
     const signature = stable(value);
     if (recordCache.get(id) === signature) continue;
     recordEntries.push({ ref: doc(recordsRef, await recordKey(id)), value });
-    recordCache.set(id, signature);
   }
 
   for (const [id, value] of wantedManifests) {
     const signature = stable(value);
     if (manifestCache.get(id) === signature) continue;
     manifestEntries.push({ ref: doc(manifestsRef, await recordKey(id)), value });
-    manifestCache.set(id, signature);
   }
 
   const historyEntries = [];
@@ -208,12 +211,18 @@ async function pushChanges(data) {
     const id = String(event.id), safeEvent = withoutPrivateHistory(event), signature = stable(safeEvent);
     if (historyCache.get(id) === signature) continue;
     historyEntries.push({ ref: doc(historyRef, id), value: { id, event: safeEvent } });
-    historyCache.set(id, signature);
+  }
+  await commitEntries(recordEntries, 'sharedYardRecords');
+  for (const [id, value] of wantedRecords) recordCache.set(id, stable(value));
+  await commitEntries(manifestEntries, 'sharedYardManifests');
+  if (mayWriteManifests) for (const [id, value] of wantedManifests) manifestCache.set(id, stable(value));
+  await commitEntries(historyEntries, 'sharedYardHistory');
+  for (const event of data.history || []) {
+    if (!event?.id) continue;
+    const id = String(event.id), safeEvent = withoutPrivateHistory(event);
+    historyCache.set(id, stable(safeEvent));
     remoteHistory.set(id, safeEvent);
   }
-  await commitEntries(recordEntries);
-  await commitEntries(manifestEntries);
-  await commitEntries(historyEntries);
   remoteRecords = new Map(wantedRecords);
   if (mayWriteManifests) remoteManifests = new Map(wantedManifests);
 }
@@ -236,7 +245,9 @@ function scheduleReconcile() {
   reconcileQueue = task.catch(error => {
     console.error('Shared yard sync failed', error);
     const denied = error?.code === 'permission-denied' || error?.code === 'firestore/permission-denied';
-    status('error', { message: denied ? 'Firebase denied this change under the account’s assigned role. Your device copy is still saved.' : 'Could not sync right now. Your changes remain saved on this device; try Sync now when the connection is back.' });
+    status('error', { message: denied
+      ? `Firebase rejected a write to ${error.collectionName || 'shared yard data'}. Your device copy is safe; sync is incomplete.`
+      : `Could not sync${error.collectionName ? ` ${error.collectionName}` : ''} right now. Your changes remain saved on this device; try Sync now when the connection is back.` });
   });
   return task;
 }
