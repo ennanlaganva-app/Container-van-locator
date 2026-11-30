@@ -273,5 +273,48 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['event', 'safeHistoryVersion']);
       allow delete: if false;
     }
+
+    // Active shared-yard dataset loaded from the verified Iloilo backup.
+    // Keep the previous collections intact during the cutover; app clients use
+    // these v2 paths and a fresh local-cache namespace.
+    match /sharedYardRecordsV2/{recordId} {
+      allow read: if canManageManifests() || (hasAssignedRole() && (
+        resource.data.safeRecordVersion == 1
+        || resource.data.deleted == true
+        || safeBaseRecord(resource.data.record)
+      ));
+      allow create: if (canManageManifests() && validManifestRecordCreate())
+        || ((isFieldOperator() || isAdministrator()) && validOpeningStockCreate());
+      allow update: if keepsSafeRecordMarker() && (
+        (canManageManifests() && (validTombstoneUpdate() || validTombstoneMarkerMigration()))
+        || ((isFieldOperator() || isAdministrator()) && validFieldOperatorUpdate())
+        || (canManageManifests() && validClerkManifestUpdate())
+      );
+      allow delete: if false;
+    }
+
+    match /sharedYardManifestsV2/{manifestId} {
+      allow read: if hasAssignedRole();
+      allow create, update: if canManageManifests() && validManifestDocument();
+      allow delete: if canManageManifests();
+    }
+
+    match /sharedYardHistoryV2/{eventId} {
+      allow read: if canManageManifests() || (hasAssignedRole() && (
+        resource.data.safeHistoryVersion == 1 || safeHistoryEvent(resource.data.event)
+      ));
+      allow create: if validHistoryEvent()
+        && request.resource.data.event.type in [
+          'incoming-full', 'opening-stock', 'put-away', 'stack-move', 'location-move',
+          'withdrawal', 'cy-stripped', 'yard-bypassed', 'yard-received', 'status-change', 'guide-update'
+        ]
+        && (isClerk() || isFieldOperator() || isAdministrator());
+      allow update: if keepsSafeHistoryMarker()
+        && (isClerk() || isAdministrator())
+        && resource.data.id == request.resource.data.id
+        && validHistoryEvent()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['event', 'safeHistoryVersion']);
+      allow delete: if false;
+    }
   }
 }

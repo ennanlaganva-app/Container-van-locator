@@ -14,9 +14,11 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
-const recordsRef = collection(db, 'sharedYardRecords');
-const manifestsRef = collection(db, 'sharedYardManifests');
-const historyRef = collection(db, 'sharedYardHistory');
+// The v2 collections start from the verified Iloilo backup. The old collections
+// remain untouched during cutover so stale app copies cannot merge into this set.
+const recordsRef = collection(db, 'sharedYardRecordsV2');
+const manifestsRef = collection(db, 'sharedYardManifestsV2');
+const historyRef = collection(db, 'sharedYardHistoryV2');
 const teamMembersRef = collection(db, 'teamMembers');
 const userRolesRef = collection(db, 'userRoles');
 const privateRecordFields = ['consignee', 'loadType', 'vessel', 'voyage'];
