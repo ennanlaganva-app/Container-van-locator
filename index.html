@@ -456,6 +456,10 @@
     .team-users-table th,.team-users-table td { padding:10px 12px; border-bottom:1px solid #edf0ed; text-align:left; vertical-align:middle; }
     .team-users-table th { color:#707a73; font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; }
     .team-role-select { min-height:40px; min-width:170px; border:1px solid #dce1dc; border-radius:5px; background:white; padding:0 8px; color:#303a33; }
+    .device-copy-list { display:grid; }
+    .device-copy-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; border-top:1px solid #edf0ed; }
+    .device-copy-row > div { min-width:0; overflow-wrap:anywhere; }
+    @media(max-width:520px) { .device-copy-row { align-items:flex-start; flex-direction:column; } }
     .team-role-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:0 12px 12px; }
     .team-role-grid > div { display:grid; gap:4px; padding:10px; border:1px solid #e7ebe7; border-radius:5px; }
     .team-role-grid span { color:#737d76; font-size:11px; line-height:1.45; }
@@ -1014,6 +1018,24 @@
           return !!cached && Array.isArray(cached.records);
         } catch { return false; }
       }
+      function savedUserCopy(uid) {
+        if (!uid) return null;
+        try {
+          const cached = JSON.parse(localStorage.getItem(userCacheKey(uid)) || 'null');
+          if (cached && Array.isArray(cached.records)) return cached;
+          if (localStorage.getItem(OWNER_KEY) === uid) {
+            const active = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+            if (active && Array.isArray(active.records)) return active;
+          }
+        } catch {}
+        return null;
+      }
+      function savedLegacyCopy() {
+        try {
+          const cached = JSON.parse(localStorage.getItem(LEGACY_DATA_KEY) || 'null');
+          return cached && Array.isArray(cached.records) ? cached : null;
+        } catch { return null; }
+      }
       function preserveWorkspace(uid) {
         if (!uid) return;
         try {
@@ -1160,8 +1182,32 @@
           return `<tr><td><strong>${account}</strong></td><td><select class="team-role-select" data-team-role="${escapeHtml(user.uid)}" aria-label="Role for ${escapeHtml(user.email || user.uid)}" ${ownAdmin ? 'disabled' : ''}>${optionsFor(user)}</select></td><td>${ownAdmin ? '<span class="record-meta">Your Administrator access is protected here.</span>' : `<button class="btn small" type="button" data-save-team-role="${escapeHtml(user.uid)}">Save role</button>`}</td></tr>`;
         }).join('');
         const body = state.teamUsersLoading ? '<div class="empty-state">Loading team accounts…</div>' : state.teamUsersError ? `<div class="empty-state">${escapeHtml(state.teamUsersError)}</div>` : rows ? `<div class="table-scroll"><table class="team-users-table"><thead><tr><th>Account</th><th>Role</th><th>Action</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty-state">No accounts registered yet. Accounts appear after the person signs in once.</div>';
-        page.innerHTML = `<div class="page-head"><div><div class="eyebrow">Team access</div><h1>User management</h1><p class="page-desc">Assign access for signed-up team accounts. Multiple people can share the same role.</p></div><div class="head-actions"><button class="btn" id="refreshTeamUsers">Refresh list</button></div></div><div class="panel"><div class="panel-head"><div><div class="panel-title">Team accounts</div><div class="panel-sub">Accounts must create an app account and sign in once before they appear. Role changes take effect on their next sign-in or sync refresh.</div></div></div>${body}</div><div class="panel team-role-guide"><div class="panel-title">Role access</div><div class="team-role-grid"><div><strong>Field Operator</strong><span>See consignee, vessel, voyage, and load type; assign locations, move vans, and update statuses.</span></div><div><strong>Operations Clerk</strong><span>Upload and refresh loading guides, manage manifest details, and run the initial privacy migration.</span></div><div><strong>Management</strong><span>Review all manifest and yard details; changes are read-only.</span></div><div><strong>Administrator</strong><span>Use all app functions and assign roles to team accounts.</span></div><div><strong>No shared access</strong><span>Sign-in is allowed, but shared yard records remain unavailable.</span></div></div></div><p class="record-meta">The first Administrator must be assigned once in Firebase by the project owner. After that, use this page for role changes. Give Administrator access only to a trusted account.</p>`;
+        const deviceCopies = state.teamUsers.map(user => {
+          const copy = savedUserCopy(user.uid);
+          if (!copy) return '';
+          const name = user.email || user.uid;
+          return `<div class="device-copy-row"><div><strong>${escapeHtml(name)}</strong><span class="dashboard-small">${copy.records.length.toLocaleString()} vans · ${(Array.isArray(copy.history) ? copy.history.length : 0).toLocaleString()} history events · saved ${escapeHtml(copy.updated ? formatTime(copy.updated) : 'date not recorded')}</span></div><button class="btn small" type="button" data-export-device-copy="${escapeHtml(user.uid)}">Download device copy</button></div>`;
+        }).join('');
+        const legacyCopy = savedLegacyCopy();
+        const legacyRow = legacyCopy ? `<div class="device-copy-row"><div><strong>Older unassigned device copy</strong><span class="dashboard-small">${legacyCopy.records.length.toLocaleString()} vans · ${(Array.isArray(legacyCopy.history) ? legacyCopy.history.length : 0).toLocaleString()} history events</span></div><button class="btn small" type="button" data-export-legacy-copy>Download older copy</button></div>` : '';
+        const copyRows = deviceCopies + legacyRow;
+        const copiesPanel = `<div class="panel"><div class="panel-head"><div><div class="panel-title">Saved copies on this device</div><div class="panel-sub">Download a local copy for review. This does not change or sync any data. Copies on another device or browser are not shown here.</div></div></div><div class="device-copy-list">${copyRows || '<div class="empty-state">No separate account or older copies were found in this app storage.</div>'}</div></div>`;
+        page.innerHTML = `<div class="page-head"><div><div class="eyebrow">Team access</div><h1>User management</h1><p class="page-desc">Assign access for signed-up team accounts. Multiple people can share the same role.</p></div><div class="head-actions"><button class="btn" id="refreshTeamUsers">Refresh list</button></div></div><div class="panel"><div class="panel-head"><div><div class="panel-title">Team accounts</div><div class="panel-sub">Accounts must create an app account and sign in once before they appear. Role changes take effect on their next sign-in or sync refresh.</div></div></div>${body}</div>${copiesPanel}<div class="panel team-role-guide"><div class="panel-title">Role access</div><div class="team-role-grid"><div><strong>Field Operator</strong><span>See consignee, vessel, voyage, and load type; assign locations, move vans, and update statuses.</span></div><div><strong>Operations Clerk</strong><span>Upload and refresh loading guides, manage manifest details, and run the initial privacy migration.</span></div><div><strong>Management</strong><span>Review all manifest and yard details; changes are read-only.</span></div><div><strong>Administrator</strong><span>Use all app functions and assign roles to team accounts.</span></div><div><strong>No shared access</strong><span>Sign-in is allowed, but shared yard records remain unavailable.</span></div></div></div><p class="record-meta">The first Administrator must be assigned once in Firebase by the project owner. After that, use this page for role changes. Give Administrator access only to a trusted account.</p>`;
         $('#refreshTeamUsers')?.addEventListener('click', () => refreshTeamUsers());
+        $$('[data-export-device-copy]').forEach(button => button.addEventListener('click', () => {
+          const user = state.teamUsers.find(item => item.uid === button.dataset.exportDeviceCopy);
+          const copy = user && savedUserCopy(user.uid);
+          if (!copy) { toast('That saved device copy is no longer available.'); return; }
+          const label = String(user.email || user.uid).replace(/[^a-z0-9.-]+/gi, '_');
+          downloadDataFile({ ...copy, sourceAccount: user.email || user.uid, exportedAt: new Date().toISOString() }, `container-van-locator-device-copy-${label}.json`);
+          toast('Device copy downloaded. The shared yard was not changed.');
+        }));
+        $('[data-export-legacy-copy]')?.addEventListener('click', () => {
+          const copy = savedLegacyCopy();
+          if (!copy) { toast('The older device copy is no longer available.'); return; }
+          downloadDataFile({ ...copy, sourceAccount: 'unassigned legacy copy', exportedAt: new Date().toISOString() }, 'container-van-locator-older-device-copy.json');
+          toast('Older copy downloaded. The shared yard was not changed.');
+        });
         $$('[data-save-team-role]').forEach(button => button.addEventListener('click', async () => {
           const user = state.teamUsers.find(item => item.uid === button.dataset.saveTeamRole);
           const select = $(`[data-team-role="${button.dataset.saveTeamRole}"]`);
