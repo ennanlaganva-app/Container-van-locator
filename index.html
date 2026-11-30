@@ -889,6 +889,8 @@
       const PAGE_SIZE = 15;
       const state = { records: [], history: [], deletedRecords: {}, firebaseUser: false, firebaseUid: '', firebaseRole: '', accessReadyUid: '', legacyPromptUid: '', legacyMigrationBusy: false, page: 'loading', teamUsers: [], teamUsersLoading: false, teamUsersError: '', loadingPage: 1, dashboardCategory: '', dashboardFrom: '', dashboardTo: '', dashboardVessel: '', dashboardVoyage: '', dashboardQuery: '', dashboardPage: 1, selectedBay: 'A', selectedFace: '', selectedBlock: '01', manualSection: 'A', manualBlock: '01', manualSlot: '', manualDraft: { van:'', consignee:'', vessel:'', voyage:'', loadType:'' }, manualClearDraft: false, loadingFilter: 'all', historyFilter: 'all', historyVanId: '', pendingRows: null, pendingFile: '', photoObjectUrl: null, ocrRunning: false, shiftFromSection: 'A', shiftToSection: 'A', shiftFromScroll: 0, shiftToScroll: 0, highlightRecordId: '', finderQuery: '', finderRecordId: '', finderKeypadOpen: true, finderAlphaMode: false, migratedLocationCount: 0 };
       let firebaseStatusSeen = false;
+      let gateLoadTimer = 0;
+      let gateLoadTimerUid = '';
       let knownRecordIds = new Set();
       let tesseractLoadPromise = null;
       const $ = (selector, root = document) => root.querySelector(selector);
@@ -1003,6 +1005,13 @@
           state.deletedRecords = cached.deletedRecords && typeof cached.deletedRecords === 'object' ? cached.deletedRecords : {};
           state.firebaseUid = uid; knownRecordIds = new Set(state.records.map(record => record.id));
           return true;
+        } catch { return false; }
+      }
+      function hasUserCache(uid) {
+        if (!uid) return false;
+        try {
+          const cached = JSON.parse(localStorage.getItem(userCacheKey(uid)) || 'null');
+          return !!cached && Array.isArray(cached.records);
         } catch { return false; }
       }
       function preserveWorkspace(uid) {
@@ -1774,19 +1783,43 @@
         $('#resetPasswordBtn').addEventListener('click', async () => { try { if (!email()) { toast('Enter your email address first'); return; } await service.resetPassword(email()); toast('Password reset email sent'); } catch (error) { toast(firebaseErrorMessage(error)); } });
       }
       const gatePanelIds = ['gateLoading','gateSignIn','gateCreate','gateWaiting','gateProblem','gateLegacy','gateMigration'];
+      function clearGateLoadTimer() {
+        if (gateLoadTimer) clearTimeout(gateLoadTimer);
+        gateLoadTimer = 0; gateLoadTimerUid = '';
+      }
+      function scheduleGateLoadRecovery(uid) {
+        if (!uid || gateLoadTimerUid === uid) return;
+        clearGateLoadTimer(); gateLoadTimerUid = uid;
+        gateLoadTimer = setTimeout(() => {
+          gateLoadTimer = 0; gateLoadTimerUid = '';
+          const validRoles = ['operations-clerk','field-operator','management','administrator'];
+          const loading = $('#gateLoading');
+          if (!document.body.classList.contains('access-locked') || !loading || loading.hidden || state.firebaseUid !== uid || !validRoles.includes(state.firebaseRole)) return;
+          if (hasUserCache(uid)) {
+            loadUserCache(uid);
+            revealAuthorizedApp('cached');
+            toast('Showing this device’s saved yard copy. Shared syncing will resume when the connection completes.');
+          } else {
+            $('#gateProblemText').textContent = 'Firebase confirmed your account, but the shared yard is taking too long to load. Check your connection and tap Try again. No saved yard copy was found on this device.';
+            showGate('gateProblem');
+          }
+        }, 15000);
+      }
       function showGate(panel, message = '') {
         const gate = $('#accessGate'); if (!gate) return;
+        if (panel !== 'gateLoading') clearGateLoadTimer();
         document.body.classList.add('access-locked'); gate.hidden = false;
         gatePanelIds.forEach(id => { const el = $('#' + id); if (el) el.hidden = id !== panel; });
         if (panel === 'gateLoading') $('#gateLoadingText').textContent = message || 'Checking your account…';
         const error = $('#gateError'); if (error && panel !== 'gateSignIn') error.textContent = '';
       }
       function revealAuthorizedApp(status = 'synced') {
+        clearGateLoadTimer();
         const gate = $('#accessGate'); if (gate) gate.hidden = true;
         state.legacyPromptUid = '';
         document.body.classList.remove('access-locked'); state.accessReadyUid = state.firebaseUid;
         const indicator = $('#topSyncStatus');
-        if (indicator) { indicator.dataset.state = status; const text = $('#syncStatusText'); if (text) text.textContent = ({ synced:'Shared and up to date', offline:'Offline · saved here', 'pending-rejected':'Some changes need attention' })[status] || 'Shared and up to date'; }
+        if (indicator) { indicator.dataset.state = status; const text = $('#syncStatusText'); if (text) text.textContent = ({ synced:'Shared and up to date', offline:'Offline · saved here', cached:'Saved copy · sync pending', 'pending-rejected':'Some changes need attention' })[status] || 'Shared and up to date'; }
         render();
       }
       function showPendingAccess(user) {
@@ -1903,11 +1936,11 @@
         if (priorUid && priorUid !== nextUid) { preserveWorkspace(priorUid); resetWorkspace(); state.accessReadyUid = ''; state.legacyPromptUid = ''; }
         state.firebaseUser = !!detail.user; state.firebaseUid = nextUid; state.firebaseRole = detail.role || '';
         $('.app').classList.toggle('role-readonly', !!state.firebaseUser && !canOperateYard());
-        const status = detail.status || 'local', text = ({ loading:'Connecting…', local:'Sign-in required', 'checking-access':'Checking account access…', syncing:'Syncing shared yard…', synced:'Shared and up to date', offline:'Offline · saved here', error:'Sync needs attention', 'pending-rejected':'Some changes need attention', 'role-required':'Role required' })[status] || 'Sign-in required';
+        const status = detail.status || 'local', text = ({ loading:'Connecting…', local:'Sign-in required', 'checking-access':'Checking account access…', syncing:'Syncing shared yard…', synced:'Shared and up to date', offline:'Offline · saved here', cached:'Saved copy · sync pending', error:'Sync needs attention', 'pending-rejected':'Some changes need attention', 'role-required':'Role required' })[status] || 'Sign-in required';
         const indicator = $('#topSyncStatus'); if (indicator) { indicator.dataset.state = status; $('#syncStatusText').textContent = text; }
         const button = $('#accountBtn'); if (button) { button.textContent = detail.user ? 'Account' : 'Sign in'; button.title = detail.user ? `${detail.user.email || 'Team member'} · ${roleLabel(state.firebaseRole)}` : 'Sign in to enable shared syncing'; button.setAttribute('aria-label',button.title); }
-        const title = $('#storageTitle'), copy = $('#storageCopy'); if (title) title.textContent = detail.user ? (status === 'synced' ? 'Shared yard synced' : 'Shared yard account') : 'Saved on this device';
-        if (copy) copy.textContent = detail.user ? (status === 'error' || status === 'role-required' || status === 'pending-rejected' ? detail.message : `Role: ${roleLabel(state.firebaseRole)}. ${status === 'synced' ? 'Your changes are saved on this device and shared with the team.' : 'Connecting this device to the team’s shared yard list.'}`) : 'Sign in to keep this yard list synced with the team.';
+        const title = $('#storageTitle'), copy = $('#storageCopy'); if (title) title.textContent = detail.user ? (status === 'synced' ? 'Shared yard synced' : status === 'cached' ? 'Saved copy on this device' : 'Shared yard account') : 'Saved on this device';
+        if (copy) copy.textContent = detail.user ? (status === 'error' || status === 'role-required' || status === 'pending-rejected' ? detail.message : status === 'cached' ? 'Using this device’s saved yard copy. Changes will wait for shared syncing to resume.' : `Role: ${roleLabel(state.firebaseRole)}. ${status === 'synced' ? 'Your changes are saved on this device and shared with the team.' : 'Connecting this device to the team’s shared yard list.'}`) : 'Sign in to keep this yard list synced with the team.';
         if (!canAccessPage(state.page)) state.page = 'loading';
         if (status === 'local' || !detail.user) {
           if (priorUid) { preserveWorkspace(priorUid); resetWorkspace(); localStorage.removeItem(LAST_UID_KEY); localStorage.removeItem(USER_ROLE_PREFIX + priorUid); }
@@ -1918,7 +1951,7 @@
         if (status === 'role-required') { clearCachedRole(nextUid); state.firebaseRole = ''; state.accessReadyUid = ''; state.legacyPromptUid = ''; showPendingAccess(detail.user); return; }
         if (status === 'checking-access') { showGate('gateLoading', 'Checking your team access…'); return; }
         if (status === 'loading') { if (state.accessReadyUid !== nextUid) showGate('gateLoading'); return; }
-        if (status === 'syncing') { if (state.legacyPromptUid === nextUid) return; if (state.accessReadyUid !== nextUid) showGate('gateLoading', 'Loading the shared yard…'); return; }
+        if (status === 'syncing') { if (state.legacyPromptUid === nextUid) return; if (state.accessReadyUid !== nextUid) { showGate('gateLoading', 'Loading the shared yard…'); if (state.firebaseRole) scheduleGateLoadRecovery(nextUid); } return; }
         if (status === 'error') {
           if (detail.code === 'permission-denied' || detail.code === 'firestore/permission-denied') { clearCachedRole(nextUid); state.accessReadyUid = ''; }
           if (state.legacyPromptUid === nextUid && detail.code !== 'permission-denied') return;
