@@ -4,7 +4,7 @@ Container Van Locator is a static web app for recording, finding, and moving con
 
 ## What it is
 
-The app keeps a digital yard list with each van's manifest details, status, bay, block, stack, and level. It is intended for Operations Clerks who maintain loading guides, Field Operators who locate and handle vans, Management who review activity, and Administrators who manage team roles.
+The app keeps a digital yard list with each van's manifest details, status, bay, block, stack, and level. It is intended for Operations Clerks who maintain loading guides, Field Operators who locate and handle vans, Management who review activity, and Administrators who manage team roles. The startup screen requires users to sign in with an account that has an assigned role before it opens the shared yard.
 
 ## Features
 
@@ -16,7 +16,7 @@ The app keeps a digital yard list with each van's manifest details, status, bay,
 - **Add vans:** enter opening yard inventory by van identifier and exact bay, block, stack, and level. Existing matching records are updated rather than duplicated. Signed-in Field Operators can place a van without changing manifest fields; an Administrator can enter manifest fields on this page, while an Operations Clerk can add them later through guide import.
 - **History:** review time-stamped arrivals, moves, withdrawals, bypasses, and status changes.
 - **Picking tags:** open and print a van picking tag for yard work.
-- **Backups and snapshots:** download a JSON backup or create a point-in-time share link. Neither is live synchronization.
+- **Backups:** Operations Clerks and Administrators can download a JSON backup; only Administrators can restore one into the shared yard. Backup files include manifest and location details.
 - **App guide and User management:** the guide walks through the yard workflow; Administrators can assign roles to registered team accounts.
 - **Android installation:** open the site in Chrome and choose **Install app** or **Add to Home screen**. Desktop browsers may also offer app installation.
 
@@ -32,7 +32,9 @@ Roles are stored in `userRoles/{uid}.role`. An account must sign in and be assig
 | Administrator (`administrator`) | Use the app and User management to assign roles. Firestore still validates each record change against the role rules. |
 | Disabled / no role | Can sign in, but cannot read or change shared yard data. |
 
-Signed-out use remains available as a separate local workspace. Its data stays in that browser and does not sync until a user signs in with an assigned role. Local guide imports are also available while signed out.
+The app requires an account with an assigned role before it opens the yard workspace. A new account can sign in but cannot view shared data until an Administrator assigns a role. Creating an account does not grant access. The app may send a verification email, but email verification is not currently required for access.
+
+On a device that contains an older signed-out yard list, the app moves that list into a local recovery copy and keeps it hidden from the shared workspace. It is never uploaded automatically. After an Operations Clerk or Administrator signs in, the app offers to download, merge, or discard that older copy. Field Operators and Management can continue to the shared yard while the old copy remains preserved for a Clerk or Administrator to handle. If the user signs out, the shared yard is hidden again.
 
 Team accounts appear in **User management** after they have signed in once. The first Administrator must be provisioned by the Firebase project owner. After that, an Administrator can assign or change roles in the app; the change takes effect on the user's next sign-in or sync refresh.
 
@@ -55,12 +57,11 @@ Position numbers start at the **front stack's highest level**, continue downward
 
 ## Data and synchronization
 
-### Local workspace
+### Local device copy and recovery
 
-The app saves its browser copy in `localStorage` under `container-van-locator-v1`. A signed-out user works only with that local copy. Changes made on a device are not automatically sent to another signed-out device.
+The app keeps a browser copy in `localStorage` under `container-van-locator-v1`, plus a separate cached copy for each signed-in Firebase UID. A device can use a previously role-checked account's cached yard while offline; pending changes stay on that device until Firebase is reachable. The app does not offer the yard workspace while signed out. Older data from before the sign-in gate is placed in a separate recovery copy and is not merged or uploaded without a deliberate Operations Clerk/Administrator action.
 
 ### Firebase workspace
-
 Email and password sign-in is provided by Firebase Authentication. Cloud Firestore stores the shared records:
 
 - `sharedYardRecords` contains the operational/base van record. Consignee, load type, vessel, and voyage are excluded.
@@ -73,7 +74,9 @@ The `safeRecordVersion` and `safeHistoryVersion` markers identify validated, san
 
 To check the live data, sign in to the app as an Operations Clerk or Administrator, open the browser developer console, and run `await window.yardFirebase.auditLegacyData()`. It returns the total records/history checked plus IDs still needing migration; it does not print consignee values. Cleanup runs on sign-in and again when that user taps **Account → Sync now**. Repeat the audit until both migration lists are empty. If some IDs remain, the app console logs the rejected collection and IDs; inspect those records for fields outside the current schema before retrying. This audit reads Firestore, and the cleanup action writes sanitized records/history, so start with a current JSON backup.
 
-Cloud syncing requires an internet connection. The app keeps browser data locally while offline, then attempts to reconcile when the connection returns. The sync uses record timestamps to resolve local and remote copies; avoid editing the same van from multiple devices at the same time. Keep a JSON backup before major imports or role/rules changes.
+Cloud syncing and the initial account-role check require an internet connection. After the role is confirmed once on a device, the app can show that account's cached copy while offline and reconcile when connectivity returns. The sync uses record timestamps to resolve local and remote copies; avoid editing the same van from multiple devices at the same time. Keep a JSON backup before major imports or role/rules changes.
+
+Each sign-in currently performs full reads of the role-visible records and history queries, then starts live listeners that load those query results again. History is not currently capped or paginated. Repeated sign-ins, manual syncs, and large histories can use Firestore reads quickly; avoid repeated sync attempts while the project is at its daily quota. A lower-read incremental/cursor-based design still needs to be implemented and verified.
 
 If Firestore rejects a write, the app reports the count and collection, logs the affected record IDs in the browser console, and still shares other permitted changes. The rejected copy remains on the device. To avoid repeated pop-up messages, the same unchanged rejected value is paused until it is edited or **Account → Sync now** is used after the permission issue is fixed.
 
@@ -132,16 +135,15 @@ The isolated checks in `tests/firestore-rules/` exercise list reads and writes a
 
 ## Backup and sharing
 
-- **JSON backup:** use the Dashboard's **Backup** button and keep a second copy in a separate location. Restore a JSON backup while signed out, then sign in and sync with the intended team account. A backup includes van and history data, including manifest details.
-- **Share snapshot:** creates a point-in-time link. It does not update when the yard changes. The link contains the snapshot data, so share it only with people authorized to see it. Use JSON backup for large lists or long-term safekeeping.
-- **Cloud sync:** sign in with an assigned account on each device. All assigned accounts use the shared workspace; the device's pre-existing local data is reconciled when signing in, so back it up before its first sync.
+- **JSON backup:** Operations Clerks and Administrators can use the Dashboard's **Backup** button. Only Administrators can use **Restore backup**. A backup includes van, history, manifest, and location data; store it securely and keep a second copy in a separate location.
+- **Cloud sync:** sign in with an assigned account on each device. All assigned accounts use the same shared yard. Older local data is not reconciled automatically: it is preserved separately and must be deliberately merged by an Operations Clerk or Administrator. Public snapshot links are no longer supported; old `#share=` links are ignored.
 
 ## Known limitations
 
 - GitHub Pages is a static host; shared accounts and data are provided by Firebase. There is no custom server or live connection to a port, gate, or yard-management system.
 - Firebase rules and client code both enforce role workflows. This is not a fine-grained per-van permission system.
-- The automatic 72-hour bypass check runs only while the app is open on signed-out, Field Operator, or Administrator devices. Signed-out changes remain local.
+- The automatic 72-hour bypass check runs only while the app is open on Field Operator or Administrator devices.
 - CSV and TSV parsing is built into the app. Excel reading and photo OCR load browser libraries from external CDNs, so those imports need internet access unless the libraries are already cached.
 - Photo extraction is not guaranteed to read every character correctly. Review and correct the imported van number and consignee before saving.
-- Snapshot links contain a fixed copy of their data and may be too large for very long lists.
+- After sign-out, the user must connect to Firebase and sign in again before the shared yard can be opened. Offline access is limited to a previously role-checked account on that device and uses its last cached role until connectivity returns.
 - Firebase usage can incur charges if the project exceeds its current no-cost quotas; review Firebase usage and billing in the project.

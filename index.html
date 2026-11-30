@@ -31,6 +31,27 @@
     }
     * { box-sizing: border-box; }
     body { margin: 0; min-width: 320px; background: var(--canvas); font-size: 14px; }
+    body.access-locked { overflow: hidden; }
+    body.access-locked .app { display: none !important; }
+    .access-gate { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; overflow: auto; padding: 20px; background: var(--canvas); }
+    .access-gate[hidden] { display: none; }
+    .gate-card { width: min(100%, 440px); padding: 26px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+    .gate-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+    .gate-logo { display: block; width: 64px; height: 42px; flex: 0 0 auto; }
+    .gate-brand strong { display: block; font-size: 20px; letter-spacing: -.4px; }
+    .gate-brand span { display: block; margin-top: 5px; color: var(--muted); font-size: 12px; }
+    .gate-card h1 { font-size: 20px; }
+    .gate-card p { color: var(--muted); font-size: 12px; line-height: 1.55; }
+    .gate-form { display: grid; gap: 12px; margin-top: 18px; }
+    .gate-field label { display: block; margin-bottom: 5px; font-size: 11px; font-weight: 650; }
+    .gate-field input { width: 100%; height: 40px; padding: 0 11px; border: 1px solid #dfe3df; border-radius: 7px; }
+    .gate-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .gate-actions .btn { min-height: 40px; }
+    .gate-error { min-height: 18px; color: var(--red) !important; }
+    .gate-note { padding: 10px 11px; border: 1px solid #f0dda0; border-radius: 7px; background: #fff9e5; color: #62521a !important; }
+    .gate-loading { text-align: center; padding: 12px 0; }
+    .gate-loading .status-light { display: inline-block; margin-right: 8px; background: #d4a91b; }
+    @media (max-width: 520px) { .access-gate { padding: 14px; } .gate-card { padding: 20px; } }
     button, input, select { font: inherit; }
     button { cursor: pointer; }
     .app { min-height: 100vh; display: grid; grid-template-columns: 226px minmax(0, 1fr); }
@@ -504,10 +525,6 @@
     .photo-table .row-num { width: 34px; color: #a0a5a1; text-align: center; }
     .photo-table .photo-container.invalid { border-color: #c46b26; background: #fff8ee; }
     .photo-validation { display: block; color: #986323; font-size: 8px; line-height: 1.2; margin-top: 3px; }
-    .shared-banner { display: none; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid #ead47e; background: #fff8dc; padding: 10px 13px; border-radius: 8px; margin-bottom: 14px; }
-    .shared-banner.show { display: flex; }
-    .shared-banner strong { display: block; font-size: 11px; }
-    .shared-banner span { display: block; font-size: 10px; color: #786c41; margin-top: 3px; }
     .toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 16px); opacity: 0; pointer-events: none; background: #29312d; color: white; padding: 10px 14px; border-radius: 7px; z-index: 70; box-shadow: var(--shadow); font-size: 11px; transition: .2s ease; }
     .toast.show { transform: translate(-50%,0); opacity: 1; }
     .hidden { display: none !important; }
@@ -618,8 +635,6 @@
       .field input, .field select { height: 44px; font-size: 15px; }
       .modal-actions .btn { min-height: 44px; }
       .content h1 { font-size: 20px; }
-      .shared-banner { align-items: flex-start; flex-direction: column; }
-      .shared-banner .head-actions { width: 100%; }
       .toast { bottom: calc(76px + env(safe-area-inset-bottom)); max-width: calc(100vw - 28px); text-align: center; }
     }
     @media (max-width: 420px) {
@@ -702,7 +717,51 @@
 
   </style>
 </head>
-<body>
+<body class="access-locked">
+  <div id="accessGate" class="access-gate" role="main" aria-live="polite">
+    <section class="gate-card">
+      <div class="gate-brand"><svg class="gate-logo" viewBox="0 0 64 42" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M2 7h40v24H2z" fill="#f3c629" stroke="#342f20" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 9v20m5-20v20m5-20v5m5-5v5m5-5v5m5-5v20m5-20v20" stroke="#d1a916" stroke-width=".8"/><text x="23" y="22" text-anchor="middle" fill="#b8262f" font-family="Arial,Helvetica,sans-serif" font-size="6.2" font-weight="900">PSACC</text><path d="M41 15h9l9 9v7H40V17z" fill="#f3c629" stroke="#342f20" stroke-width="1.5" stroke-linejoin="round"/><path d="M45 17h5l7 7h-12z" fill="#dcebf0" stroke="#342f20" stroke-width=".8"/><path d="M1 31h59" stroke="#342f20" stroke-width="1.5"/><g fill="#34312b"><circle cx="12" cy="32" r="4.3"/><circle cx="43" cy="32" r="4.3"/><circle cx="55" cy="32" r="4.3"/></g><g fill="#f3c629"><circle cx="12" cy="32" r="1.5"/><circle cx="43" cy="32" r="1.5"/><circle cx="55" cy="32" r="1.5"/></g></svg><div><strong>Container Van Locator</strong><span>Yard operations</span></div></div>
+      <div id="gateLoading" class="gate-loading"><span class="status-light"></span><span id="gateLoadingText">Checking your account…</span></div>
+      <section id="gateSignIn" hidden>
+        <h1>Sign in</h1><p>Sign in with your team account to view the shared yard and its records.</p>
+        <form id="gateSignInForm" class="gate-form">
+          <div class="gate-field"><label for="gateEmail">Email</label><input id="gateEmail" type="email" autocomplete="username" required></div>
+          <div class="gate-field"><label for="gatePassword">Password</label><input id="gatePassword" type="password" autocomplete="current-password" required></div>
+          <p id="gateError" class="gate-error" role="alert"></p>
+          <div class="gate-actions"><button class="btn primary" type="submit">Sign in</button><button class="btn" type="button" id="gateForgot">Forgot password</button></div>
+        </form>
+        <div class="gate-actions"><button class="btn text" type="button" id="gateShowCreate">Create account</button></div>
+      </section>
+      <section id="gateCreate" hidden>
+        <h1>Create account</h1><p>New accounts can access shared yard data after an Administrator assigns a role.</p>
+        <form id="gateCreateForm" class="gate-form">
+          <div class="gate-field"><label for="gateCreateEmail">Email</label><input id="gateCreateEmail" type="email" autocomplete="email" required></div>
+          <div class="gate-field"><label for="gateCreatePassword">Password</label><input id="gateCreatePassword" type="password" autocomplete="new-password" minlength="6" required></div>
+          <p id="gateCreateError" class="gate-error" role="alert"></p>
+          <div class="gate-actions"><button class="btn primary" type="submit">Create account</button><button class="btn" type="button" id="gateBackSignIn">Back to sign in</button></div>
+        </form>
+      </section>
+      <section id="gateWaiting" hidden>
+        <h1>Access pending</h1><p id="gateWaitingEmail"></p><p>Your account is waiting for an Administrator to assign a role.</p>
+        <p id="gateVerification"></p><p id="gateWaitingError" class="gate-error" role="alert"></p>
+        <div class="gate-actions"><button class="btn" type="button" id="gateResendVerification">Resend verification email</button><button class="btn primary" type="button" id="gateCheckAgain">Check again</button><button class="btn danger" type="button" id="gateSignOut">Sign out</button></div>
+      </section>
+      <section id="gateProblem" hidden>
+        <h1>Could not connect</h1><p id="gateProblemText">Your account could not be checked. Connect to the internet and try again.</p>
+        <div class="gate-actions"><button class="btn primary" type="button" id="gateRetry">Try again</button><button class="btn danger" type="button" id="gateProblemSignOut">Sign out</button></div>
+      </section>
+      <section id="gateLegacy" hidden>
+        <h1>Older device data found</h1><p id="gateLegacyText"></p><p class="gate-note">This old copy has not been uploaded. Your current shared yard data remains available after you continue.</p>
+        <div class="gate-actions" id="gateLegacyActions"></div>
+      </section>
+      <section id="gateMigration" hidden>
+        <h1>Older device data</h1><p id="gateMigrationText">This browser has a saved yard copy from before sign-in was required. It has not been merged into Firebase.</p>
+        <p class="gate-note">Importing can update shared van records. Keep a backup first if you need to preserve this copy.</p>
+        <div class="gate-actions"><button class="btn" type="button" id="gateLegacyBackup">Download backup</button><button class="btn primary" type="button" id="gateLegacyImport">Merge old data into shared yard</button><button class="btn" type="button" id="gateMigrationContinue">Continue with shared yard</button><button class="btn danger" type="button" id="gateLegacyDiscard">Discard old copy</button></div>
+        <p id="gateMigrationError" class="gate-error" role="alert"></p>
+      </section>
+    </section>
+  </div>
   <div class="app">
     <aside class="sidebar">
       <div class="brand">
@@ -722,7 +781,7 @@
       </nav>
       <div class="sidebar-spacer"></div>
       <div class="storage-card"><div class="storage-top"><i class="storage-dot"></i> <span id="storageTitle">Saved on this device</span></div><div class="storage-copy" id="storageCopy">Sign in to keep this yard list synced with the team.</div></div>
-      <div class="sidebar-foot">Container Van Locator · Free edition</div>
+      <div class="sidebar-foot">Container Van Locator · Yard operations</div>
     </aside>
     <main class="main">
       <header class="topbar">
@@ -733,15 +792,11 @@
             <input id="globalSearch" class="search" type="search" placeholder="Search van or consignee…" autocomplete="off" aria-label="Search by van number or consignee">
             <span class="kbd">/</span><div id="searchResults" class="search-results"></div>
           </div>
-          <div class="top-status" id="topSyncStatus"><span class="status-light"></span><span id="syncStatusText">Local workspace</span></div>
+          <div class="top-status" id="topSyncStatus"><span class="status-light"></span><span id="syncStatusText">Sign-in required</span></div>
           <button class="btn small account-btn" id="accountBtn" type="button">Sign in</button>
         </div>
       </header>
       <div class="content">
-        <div id="sharedBanner" class="shared-banner">
-          <div><strong>Shared yard snapshot loaded</strong><span id="sharedCount"></span></div>
-          <div class="head-actions"><button id="saveShared" class="btn small primary">Save to this device</button><button id="dismissShared" class="btn small">Dismiss</button></div>
-        </div>
         <section id="loadingPage"></section>
         <section id="yardPage" class="hidden"></section>
         <section id="finderPage" class="hidden"></section>
@@ -750,9 +805,9 @@
         <section id="historyPage" class="hidden"></section>
         <section id="usersPage" class="hidden"></section>
         <section id="helpPage" class="hidden">
-          <div class="page-head"><div><div class="eyebrow">How to use the workspace</div><h1>App guide</h1><p class="page-desc">A practical walkthrough of importing a loading guide, locating vans, updating yard positions, and sharing your records.</p></div></div>
-          <div class="guide-intro"><strong>Dashboard workflow.</strong> <b>New imports</b> shows the latest uploaded manifest batch; <b>Master list</b> shows every van; the other cards show <b>Yard received</b>, <b>Yard bypassed</b>, <b>CY Stripped</b>, and <b>Withdrawn</b>. Open a card to filter by date, vessel, voyage, van, or consignee. A Field Operator can assign a location before arrival (Pre-assigned), then change the status to Yard received after physical arrival. Field Operators can see consignee, vessel, voyage, and load type to support yard work. Use Yard bypassed for a manifest van that did not enter the yard. The 72-hour automatic bypass check runs while the app is open on signed-out, Field Operator, and Administrator devices; signed-out changes stay on that browser. Status colors: amber = Awaiting location, dashed light blue = Pre-assigned, green = Yard received, gray = Yard bypassed, purple = CY Stripped, and muted red = Withdrawn. Operations Clerks can import manifests; Field Operators can update yard locations and statuses; Management can review records; Administrators can use all app functions and assign roles. Each account has its own role, and multiple accounts can share the same role. After the first Administrator is assigned in Firebase, account roles can be managed in the app's User management page. Signed-out work stays local to that browser.</div>
-          <nav class="guide-toc" aria-label="Guide topics"><a href="#guide-start">Getting started</a><a href="#guide-import">Import guide</a><a href="#guide-existing">Existing yard stock</a><a href="#guide-yard">Yard map</a><a href="#guide-search">Finder</a><a href="#guide-shift">Move vans</a><a href="#guide-status">Status and history</a><a href="#guide-picking">Picking tags</a><a href="#guide-accounts">Roles and accounts</a><a href="#guide-share">Save and share</a></nav>
+          <div class="page-head"><div><div class="eyebrow">How to use the workspace</div><h1>App guide</h1><p class="page-desc">A practical walkthrough of importing a loading guide, locating vans, and updating yard positions.</p></div></div>
+          <div class="guide-intro"><strong>Dashboard workflow.</strong> <b>New imports</b> shows the latest uploaded manifest batch; <b>Master list</b> shows every van; the other cards show <b>Yard received</b>, <b>Yard bypassed</b>, <b>CY Stripped</b>, and <b>Withdrawn</b>. Open a card to filter by date, vessel, voyage, van, or consignee. A Field Operator can assign a location before arrival (Pre-assigned), then change the status to Yard received after physical arrival. Field Operators can see consignee, vessel, voyage, and load type to support yard work. Use Yard bypassed for a manifest van that did not enter the yard. The 72-hour automatic bypass check runs while the app is open on Field Operator and Administrator devices. Status colors: amber = Awaiting location, dashed light blue = Pre-assigned, green = Yard received, gray = Yard bypassed, purple = CY Stripped, and muted red = Withdrawn. Operations Clerks can import manifests; Field Operators can update yard locations and statuses; Management can review records; Administrators can use all app functions and assign roles. An account and an assigned role are required to open the yard workspace. Each account has its own role, and multiple accounts can share the same role.</div>
+          <nav class="guide-toc" aria-label="Guide topics"><a href="#guide-start">Getting started</a><a href="#guide-import">Import guide</a><a href="#guide-existing">Existing yard stock</a><a href="#guide-yard">Yard map</a><a href="#guide-search">Finder</a><a href="#guide-shift">Move vans</a><a href="#guide-status">Status and history</a><a href="#guide-picking">Picking tags</a><a href="#guide-accounts">Roles and accounts</a><a href="#guide-share">Backup and install</a></nav>
 
           <section class="panel guide-section" id="guide-start"><h2>1. A complete yard workflow</h2><p>Follow these steps when a new loading guide arrives or when you need to update van locations.</p><div class="guide-steps">
             <div class="guide-step"><i class="guide-step-number">1</i><strong>Import the guide</strong><span>Upload an Excel/CSV file or select loading-guide photos on the Dashboard page.</span></div>
@@ -760,7 +815,7 @@
             <div class="guide-step"><i class="guide-step-number">3</i><strong>Enter existing yard stock</strong><span>Use Add vans to record vans already placed and select each exact stack spot.</span></div>
             <div class="guide-step"><i class="guide-step-number">4</i><strong>Confirm in Yard view</strong><span>Open the bay and block to see each van in its exact stack slot.</span></div>
             <div class="guide-step"><i class="guide-step-number">5</i><strong>Keep the yard current</strong><span>Use Quick shift when vans move, and update status after stripping or withdrawal.</span></div>
-            <div class="guide-step"><i class="guide-step-number">6</i><strong>Back up or share</strong><span>Download a JSON backup or send a point-in-time snapshot link to a teammate.</span></div>
+            <div class="guide-step"><i class="guide-step-number">6</i><strong>Back up the yard</strong><span>Operations Clerks and Administrators can download a JSON backup. Only an Administrator can restore one to the shared yard.</span></div>
           </div><button class="btn small primary guide-action" data-go-page="loading">Open Dashboard</button></section>
 
           <section class="panel guide-section" id="guide-import"><h2>2. Import loading guides and photos</h2><p>From <strong>Dashboard</strong>, use Browse files or drop a file into the upload area.</p><div class="guide-grid">
@@ -768,16 +823,16 @@
             <div class="guide-detail"><strong>Loading-guide photos</strong><p>JPG, PNG, and WEBP photos can be selected together. The photo reader targets the printed <em>Container No.</em> and <em>Consignee Name</em> columns; it does not use the seal or shipper columns. Photos whose filenames contain a timestamp are read in timestamp order.</p></div>
             <div class="guide-detail"><strong>Review before adding</strong><p>Check the extracted van number and consignee in the review table. Incomplete numbers and ISO container check-digit mismatches are highlighted and must be corrected before importing or exporting the photo CSV. Clear, straight-on photos give the reader the best chance.</p></div>
             <div class="guide-detail"><strong>Multiple consignees · LCL</strong><p>When a van has two or more distinct consignee names, they are combined under that van and marked <b>LCL</b>. The Consignee Finder CSV export writes a separate row for each consignee, with the same van number and LCL type.</p></div>
-          </div><div class="walkthrough-note">The photo CSV uses <b>Container, Consignee, Type, Bay Location, Checked</b>, with Vessel and Voyage appended. Handwritten yard notes on a photo are not used to assign the location; assign the bay and block in this app after import.</div><h3>Adding a later guide</h3><p>Import the additional guide from Dashboard. New van numbers are added; matching numbers have consignee, vessel, voyage, and load type refreshed. Their existing yard location and status are kept. New rows wait for a location assignment.</p><h3>Where incoming records appear</h3><p>The paused Actual arrivals page is not available for direct on-the-spot entry. Newly imported guide rows begin as <strong>Awaiting location</strong> in the latest <strong>New imports</strong> Dashboard card and are recorded in History. The 72-hour bypass check runs only while the app is open on a signed-out, Field Operator, or Administrator device.</p></section>
+          </div><div class="walkthrough-note">The photo CSV uses <b>Container, Consignee, Type, Bay Location, Checked</b>, with Vessel and Voyage appended. Handwritten yard notes on a photo are not used to assign the location; assign the bay and block in this app after import.</div><h3>Adding a later guide</h3><p>Import the additional guide from Dashboard. New van numbers are added; matching numbers have consignee, vessel, voyage, and load type refreshed. Their existing yard location and status are kept. New rows wait for a location assignment.</p><h3>Where incoming records appear</h3><p>The paused Actual arrivals page is not available for direct on-the-spot entry. Newly imported guide rows begin as <strong>Awaiting location</strong> in the latest <strong>New imports</strong> Dashboard card and are recorded in History. The 72-hour bypass check runs only while the app is open on Field Operator or Administrator devices.</p></section>
 
-          <section class="panel guide-section" id="guide-existing"><h2>3. Enter vans already in the yard</h2><p>Use <strong>Add vans</strong> during setup to record containers that are physically in a bay before you begin regular operation.</p><ol><li>Enter the van number or identifier exactly as shown; Add vans accepts any text format. If it matches a Dashboard record, its saved details fill in automatically.</li><li>While signed in, only an Administrator can enter consignee, vessel, voyage, or load type on this page. Signed-out entries stay on that device. Multiple consignee names can be separated with semicolons and are marked LCL. A Field Operator can place a van without these details; an Operations Clerk or Administrator can add them later by importing a guide containing that van number.</li><li>Choose the bay/side and block, then tap the exact open tile in the stack diagram. Each tile shows the recalculated position number, stack, and level; occupied spots are disabled.</li><li>Choose <strong>Add van to this location</strong>. The record and a time-stamped “Existing stock added” entry are saved in History.</li></ol><p>The screen can be used repeatedly to build the opening stock list. You can later search any van, change its location, print a picking tag, or update its status.</p><button class="btn small guide-action" data-go-page="manual">Open Add vans</button></section>
+          <section class="panel guide-section" id="guide-existing"><h2>3. Enter vans already in the yard</h2><p>Use <strong>Add vans</strong> during setup to record containers that are physically in a bay before you begin regular operation. Sign in with an assigned role to open this workspace.</p><ol><li>Enter the van number or identifier exactly as shown; Add vans accepts any text format. If it matches a Dashboard record, its saved details fill in automatically.</li><li>An Administrator can enter consignee, vessel, voyage, or load type manually. A Field Operator can place a van without these details; an Operations Clerk or Administrator can add them later by importing a guide containing that van number. Multiple consignee names can be separated with semicolons and are marked LCL.</li><li>Choose the bay/side and block, then tap the exact open tile in the stack diagram. Each tile shows the recalculated position number, stack, and level; occupied spots are disabled.</li><li>Choose <strong>Add van to this location</strong>. The record and a time-stamped “Existing stock added” entry are saved in History and shared according to your assigned role.</li></ol><p>The screen can be used repeatedly to build the opening stock list. You can later search any van, change its location, print a picking tag, or update its status.</p><button class="btn small guide-action" data-go-page="manual">Open Add vans</button></section>
 
           <section class="panel guide-section" id="guide-yard"><h2>4. Yard map, blocks, and stack numbering</h2><p>Choose a bay in <strong>Yard view</strong>, then select one of its block tiles to see the vans and the visual stack.</p><div class="guide-grid">
             <div class="guide-detail"><strong>Bay and block layout</strong><p>Bay A has 11 blocks, Bay B has 12, Bay C has 7, Bay D has 5 front and 5 back blocks, and Bay E has 7 front and 7 back blocks. D/E labels show their side, for example <b>D-F1</b> and <b>E-B1</b>. The whole yard has 54 block faces and up to 718 van slots.</p></div>
             <div class="guide-detail"><strong>Four stack lanes</strong><p>Stack capacities vary by section: Bays A, B, and C use <b>4 / 4 / 4 / 3</b>; Bay D Front uses <b>4 / 4</b>; Bay D Back and both Bay E faces use <b>4 / 4 / 4</b>. The yard diagram labels FRONT and REAR. Use the displayed stack and level along with the position number.</p></div>
           </div><div class="walkthrough-note">Position <b>#1</b> starts at the front stack’s highest level, then counts down stack by stack toward the rear. Empty spaces are skipped, and position numbers recalculate as vans move or leave the active yard.</div><p>Select an occupied tile to highlight its van. Select an open tile to assign a van to that exact stack slot. The inventory list also lets you change the stack position from its selector.</p><button class="btn small guide-action" data-go-page="yard">Open Yard view</button></section>
 
-          <section class="panel guide-section" id="guide-search"><h2>5. Finder: search, assign, and move</h2><ol><li>Open <strong>Finder</strong> and search a van number or consignee. The number pad sits on the right beside search. Switch to the QWERTY letter pad for consignee searches.</li><li>The detail and stack panels stay visible when the search is blank. Choose a matching result to see van number, consignee, vessel/voyage, status, picking tag, and highlighted stack position.</li><li>For an unassigned van, choose <b>Place location</b>. For a van already in the yard, select its stack tile and choose the new bay, block, and exact open position.</li><li>Use Change status to switch among In yard, CY Stripped, and Withdrawn, including restoring a withdrawn van. If its old spot is taken, assign it a new location. If no result is found, use <b>Add van</b> to start manual entry from the search text.</li></ol><p>Finder changes save automatically in this browser.</p><button class="btn small guide-action" data-go-page="finder">Open Finder</button></section>
+          <section class="panel guide-section" id="guide-search"><h2>5. Finder: search, assign, and move</h2><ol><li>Open <strong>Finder</strong> and search a van number or consignee. The number pad sits on the right beside search. Switch to the QWERTY letter pad for consignee searches.</li><li>The detail and stack panels stay visible when the search is blank. Choose a matching result to see van number, consignee, vessel/voyage, status, picking tag, and highlighted stack position.</li><li>For an unassigned van, choose <b>Place location</b>. For a van already in the yard, select its stack tile and choose the new bay, block, and exact open position.</li><li>Use Change status to switch among In yard, CY Stripped, and Withdrawn, including restoring a withdrawn van. If its old spot is taken, assign it a new location. If no result is found, use <b>Add van</b> to start manual entry from the search text.</li></ol><p>Finder changes save on this device and sync to the shared yard when connected.</p><button class="btn small guide-action" data-go-page="finder">Open Finder</button></section>
 
           <section class="panel guide-section" id="guide-shift"><h2>6. Shift vans between blocks</h2><p><strong>Quick shift</strong> shows the source and destination block columns. Choose the source bay/side and block, then move a van to any available destination block—including another bay or the front/back section of D or E.</p><ul><li>Scroll the block columns sideways to reach later blocks. The page keeps the working scroll position after a move.</li><li>On Android, swipe the columns horizontally; on a tablet, landscape view gives more room.</li><li>Block capacity depends on the bay side: 15 vans in A/B/C, 8 in D Front, and 12 in D Back or either E face. Full blocks and occupied stack slots cannot be selected.</li><li>Every successful move updates the location and adds a time-stamped entry to History.</li></ul><p><a href="https://ennanlaganva-app.github.io/yard-van-mover/">Open Yard Van Mover, the separate button-based app with its own name and forklift icon.</a></p><button class="btn small guide-action" data-go-page="shift">Open Quick shift</button></section>
 
@@ -794,16 +849,16 @@
             <div class="guide-detail"><strong>Initial private-data migration</strong><p>The first Administrator sync moves consignee, load type, vessel, and voyage into the manifest collection and removes them from the shared yard records. Field Operators can then sync and see those details through the manifest collection. Keep an authorized Operations Clerk or Administrator assigned for future loading guide uploads.</p></div>
           </div><div class="walkthrough-note">Give Administrator access only to a trusted account. Firebase rules prevent an account from granting itself a role.</div></section>
 
-          <section class="panel guide-section" id="guide-share"><h2>10. Save, back up, share, and install</h2><div class="guide-grid">
-            <div class="guide-detail"><strong>JSON backup</strong><p>Choose Backup and keep the downloaded JSON file somewhere safe. Import that file later to restore or merge van records and History.</p></div>
-            <div class="guide-detail"><strong>Share snapshot</strong><p>Share snapshot creates a link with a copy of the current records and History. The recipient can view it and choose Save to this device. It is a point-in-time copy, not live syncing; later changes require a new link.</p></div>
-            <div class="guide-detail"><strong>Android, laptop, and tablet</strong><p>Open the HTTPS app link on Android in Chrome, then choose <b>⋮ → Install app</b> or <b>Add to Home screen</b>. The same link works on laptop/desktop. Tablets can rotate to landscape. No separate APK is required.</p></div>
-          </div><div class="walkthrough-note">A snapshot link contains the data visible in that snapshot. Share it only with people who should see those van, consignee, and location details. Photo OCR and Excel reading need an internet connection to load their free browser libraries; CSV import works without them.</div><p>To open this guide again, choose <strong>App guide</strong> in the workspace menu.</p></section>
+          <section class="panel guide-section" id="guide-share"><h2>10. Back up and install</h2><div class="guide-grid">
+            <div class="guide-detail"><strong>JSON backup</strong><p>Operations Clerks and Administrators can download a JSON backup. It includes consignee and yard location information, so store it securely. Only an Administrator can restore a JSON backup into the shared yard.</p></div>
+            <div class="guide-detail"><strong>Install on a device</strong><p>Open the HTTPS app link on Android in Chrome, then choose <b>⋮ → Install app</b> or <b>Add to Home screen</b>. Use the same app link on laptop and tablet so each device connects to the same service.</p></div>
+          </div><div class="walkthrough-note">Photo OCR and Excel reading need an internet connection to load their browser libraries; CSV import works without them. A signed-in account is needed to open the yard workspace.</div><p>To open this guide again, choose <strong>App guide</strong> in the workspace menu.</p></section>
         </section>
       </div>
     </main>
   </div>
   <input class="file-input" type="file" id="fileInput" accept=".xlsx,.xls,.csv,.tsv,.json,.png,.jpg,.jpeg,.webp" multiple>
+  <input class="file-input" type="file" id="backupInput" accept=".json">
   <div id="modalBackdrop" class="modal-backdrop" role="dialog" aria-modal="true"></div>
   <div id="toast" class="toast" role="status"></div>
   <!-- SheetJS is used only to read Excel workbooks. CSV import works without a network connection. -->
@@ -811,6 +866,11 @@
   <script>
     (() => {
       const STORAGE_KEY = 'container-van-locator-v1';
+      const OWNER_KEY = 'container-van-locator-owner';
+      const LAST_UID_KEY = 'container-van-locator-last-user';
+      const LEGACY_DATA_KEY = 'container-van-locator-legacy-v1';
+      const USER_CACHE_PREFIX = 'container-van-locator-user-cache-';
+      const USER_ROLE_PREFIX = 'container-van-locator-user-role-';
       const BAY_NAMES = ['A', 'B', 'C', 'D', 'E'];
       const SECTION_CONFIG = [
         { key: 'A', bay: 'A', face: '', label: 'Bay A', blocks: 11, stacks: [4,4,4,3] },
@@ -827,7 +887,8 @@
       const blocksFor = section => Array.from({ length: SECTION_BY_KEY[section]?.blocks || 0 }, (_, i) => String(i + 1).padStart(2, '0'));
       const STACK_CAPACITIES = [4,4,4,3];
       const PAGE_SIZE = 15;
-      const state = { records: [], history: [], deletedRecords: {}, firebaseUser: false, firebaseRole: '', page: 'loading', teamUsers: [], teamUsersLoading: false, teamUsersError: '', loadingPage: 1, dashboardCategory: '', dashboardFrom: '', dashboardTo: '', dashboardVessel: '', dashboardVoyage: '', dashboardQuery: '', dashboardPage: 1, selectedBay: 'A', selectedFace: '', selectedBlock: '01', manualSection: 'A', manualBlock: '01', manualSlot: '', manualDraft: { van:'', consignee:'', vessel:'', voyage:'', loadType:'' }, manualClearDraft: false, loadingFilter: 'all', historyFilter: 'all', historyVanId: '', pendingRows: null, pendingFile: '', sharedSnapshot: false, photoObjectUrl: null, ocrRunning: false, shiftFromSection: 'A', shiftToSection: 'A', shiftFromScroll: 0, shiftToScroll: 0, highlightRecordId: '', finderQuery: '', finderRecordId: '', finderKeypadOpen: true, finderAlphaMode: false, migratedLocationCount: 0 };
+      const state = { records: [], history: [], deletedRecords: {}, firebaseUser: false, firebaseUid: '', firebaseRole: '', accessReadyUid: '', legacyPromptUid: '', legacyMigrationBusy: false, page: 'loading', teamUsers: [], teamUsersLoading: false, teamUsersError: '', loadingPage: 1, dashboardCategory: '', dashboardFrom: '', dashboardTo: '', dashboardVessel: '', dashboardVoyage: '', dashboardQuery: '', dashboardPage: 1, selectedBay: 'A', selectedFace: '', selectedBlock: '01', manualSection: 'A', manualBlock: '01', manualSlot: '', manualDraft: { van:'', consignee:'', vessel:'', voyage:'', loadType:'' }, manualClearDraft: false, loadingFilter: 'all', historyFilter: 'all', historyVanId: '', pendingRows: null, pendingFile: '', photoObjectUrl: null, ocrRunning: false, shiftFromSection: 'A', shiftToSection: 'A', shiftFromScroll: 0, shiftToScroll: 0, highlightRecordId: '', finderQuery: '', finderRecordId: '', finderKeypadOpen: true, finderAlphaMode: false, migratedLocationCount: 0 };
+      let firebaseStatusSeen = false;
       let knownRecordIds = new Set();
       let tesseractLoadPromise = null;
       const $ = (selector, root = document) => root.querySelector(selector);
@@ -835,8 +896,9 @@
       const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       const norm = value => String(value ?? '').trim().toLocaleLowerCase().replace(/[\s_\-./()]+/g, '');
       const isAdministrator = () => state.firebaseUser && state.firebaseRole === 'administrator';
-      const canUploadGuide = () => !state.firebaseUser || ['operations-clerk','administrator'].includes(state.firebaseRole);
-      const canOperateYard = () => !state.firebaseUser || ['field-operator','administrator'].includes(state.firebaseRole);
+      const canUploadGuide = () => state.firebaseUser && ['operations-clerk','administrator'].includes(state.firebaseRole);
+      const canOperateYard = () => state.firebaseUser && ['field-operator','administrator'].includes(state.firebaseRole);
+      const canExportBackup = () => state.firebaseUser && ['operations-clerk','administrator'].includes(state.firebaseRole);
       const roleLabel = role => ({ 'operations-clerk':'Operations Clerk','field-operator':'Field Operator','management':'Management','administrator':'Administrator','disabled':'No shared access' })[role] || 'No role assigned';
       function combineConsignees(first, second) {
         const values = [...String(first || '').split(';'), ...String(second || '').split(';')].map(v => v.trim()).filter(Boolean);
@@ -869,8 +931,20 @@
         bays: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="8" height="7" rx="1"/><rect x="13" y="4" width="8" height="7" rx="1"/><rect x="3" y="13" width="8" height="7" rx="1"/><rect x="13" y="13" width="8" height="7" rx="1"/></svg>'
       }[name] || '');
       function loadSaved() {
-        try { const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); if (saved && Array.isArray(saved.records)) { state.migratedLocationCount = 0; state.records = cleanRecords(saved.records, true); state.history = Array.isArray(saved.history) ? saved.history : []; state.deletedRecords = saved.deletedRecords && typeof saved.deletedRecords === 'object' ? saved.deletedRecords : {}; normalizePositions(); if (state.migratedLocationCount) setTimeout(() => toast(`${state.migratedLocationCount} saved van location${state.migratedLocationCount === 1 ? '' : 's'} need a new block after the yard layout update. The van records are still in your list.`), 450); } } catch { state.records = []; state.history = []; state.deletedRecords = {}; }
-        knownRecordIds = new Set(state.records.map(record => record.id));
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          const saved = JSON.parse(raw || 'null');
+          if (saved && Array.isArray(saved.records) && saved.records.length) {
+            const owner = localStorage.getItem(OWNER_KEY) || '';
+            if (owner) {
+              const cacheKey = USER_CACHE_PREFIX + owner;
+              if (!localStorage.getItem(cacheKey)) localStorage.setItem(cacheKey, raw);
+            } else if (!localStorage.getItem(LEGACY_DATA_KEY)) localStorage.setItem(LEGACY_DATA_KEY, raw);
+          }
+        } catch {}
+        state.records = []; state.history = []; state.deletedRecords = {};
+        localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(OWNER_KEY);
+        knownRecordIds = new Set();
       }
       function cleanRecords(records, trackMigration = false) {
         const seen = new Map();
@@ -904,8 +978,48 @@
         for (const id of knownRecordIds) if (!currentIds.has(id) && !state.deletedRecords[id]) state.deletedRecords[id] = now;
         for (const id of currentIds) delete state.deletedRecords[id];
         knownRecordIds = currentIds;
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ records: state.records, history: state.history, deletedRecords: state.deletedRecords, updated: now })); } catch { toast('This list is too large for browser storage. Export a backup to keep it safe.'); }
-        if (!skipCloud) window.yardFirebase?.saveData({ records: state.records, history: state.history, deletedRecords: state.deletedRecords });
+        const snapshot = JSON.stringify({ records: state.records, history: state.history, deletedRecords: state.deletedRecords, updated: now });
+        try {
+          localStorage.setItem(STORAGE_KEY, snapshot);
+          if (state.firebaseUid) { localStorage.setItem(OWNER_KEY, state.firebaseUid); localStorage.setItem(LAST_UID_KEY, state.firebaseUid); localStorage.setItem(USER_CACHE_PREFIX + state.firebaseUid, snapshot); }
+        } catch { toast('This list is too large for browser storage. Export a backup to keep it safe.'); }
+        if (!skipCloud) return window.yardFirebase?.saveData({ records: state.records, history: state.history, deletedRecords: state.deletedRecords });
+      }
+      function resetWorkspace() {
+        state.records = []; state.history = []; state.deletedRecords = {}; knownRecordIds = new Set();
+        state.loadingPage = 1; state.dashboardCategory = ''; state.historyFilter = 'all'; state.historyVanId = '';
+      }
+      function userCacheKey(uid) { return USER_CACHE_PREFIX + String(uid || ''); }
+      function clearCachedRole(uid) {
+        if (!uid) return;
+        try { localStorage.removeItem(USER_ROLE_PREFIX + uid); if (localStorage.getItem(LAST_UID_KEY) === uid) localStorage.removeItem(LAST_UID_KEY); } catch {}
+      }
+      function loadUserCache(uid) {
+        if (!uid || state.records.length || state.history.length) return false;
+        try {
+          const cached = JSON.parse(localStorage.getItem(userCacheKey(uid)) || 'null');
+          if (!cached || !Array.isArray(cached.records)) return false;
+          state.records = cleanRecords(cached.records); state.history = Array.isArray(cached.history) ? cached.history : [];
+          state.deletedRecords = cached.deletedRecords && typeof cached.deletedRecords === 'object' ? cached.deletedRecords : {};
+          state.firebaseUid = uid; knownRecordIds = new Set(state.records.map(record => record.id));
+          return true;
+        } catch { return false; }
+      }
+      function preserveWorkspace(uid) {
+        if (!uid) return;
+        try {
+          const copy = JSON.stringify({ records: state.records, history: state.history, deletedRecords: state.deletedRecords, updated: new Date().toISOString() });
+          if (state.records.length || state.history.length || state.deletedRecords && Object.keys(state.deletedRecords).length) localStorage.setItem(userCacheKey(uid), copy);
+          localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(OWNER_KEY);
+        } catch { toast('Could not save this account’s offline copy before signing out. Keep the app open and try again.'); }
+      }
+      function legacyData() {
+        try { const value = JSON.parse(localStorage.getItem(LEGACY_DATA_KEY) || 'null'); return value && Array.isArray(value.records) ? value : null; }
+        catch { return null; }
+      }
+      function downloadDataFile(data, filename) {
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
       function occupiesYard(record) { return !!record?.bay && !!record?.block && !['withdrawn','yard-bypassed','awaiting-location'].includes(record.status); }
       function assignedRecords() { return state.records.filter(occupiesYard); }
@@ -999,8 +1113,8 @@
       }
       function render() { renderLoading(); renderYard(); renderFinder(); renderShift(); renderManual(); renderHistory(); if (state.page === 'users') renderTeamUsers(); updateNav(); }
       function canAccessPage(page) {
+        if (!state.firebaseUser || !state.firebaseRole) return false;
         if (page === 'users') return !!isAdministrator();
-        if (!state.firebaseUser || !state.firebaseRole) return true;
         if (state.firebaseRole === 'administrator') return true;
         if (state.firebaseRole === 'field-operator') return true;
         if (state.firebaseRole === 'operations-clerk' || state.firebaseRole === 'management') return ['loading','yard','finder','help','history'].includes(page);
@@ -1125,7 +1239,7 @@
         }
         const total = state.records.length;
         const roleNote = !state.firebaseUser
-          ? '<strong>Local workspace:</strong> Changes stay in this browser until you sign in with an account assigned a role.'
+          ? '<strong>Sign-in required:</strong> Sign in with an account assigned a role to open the yard workspace.'
           : state.firebaseRole === 'operations-clerk'
             ? '<strong>Operations Clerk:</strong> You can upload and refresh loading guides. Yard location and status actions are reserved for Field Operators.'
             : state.firebaseRole === 'field-operator'
@@ -1137,14 +1251,16 @@
               : '<strong>Access pending:</strong> This account has no assigned role yet, so it cannot read or change shared cloud data.';
         const importPanel = canUploadGuide()
           ? '<div class="panel"><div class="panel-head"><div><div class="panel-title">New imports</div><div class="panel-sub">Upload a loading guide to add or refresh van manifest details. New vans start as Awaiting location.</div></div><span class="panel-meta">' + total.toLocaleString() + ' total records</span></div><div class="dropzone dashboard-import" id="dropzone"><div class="drop-icon">' + icon('upload') + '</div><div class="drop-copy"><strong>Drop a loading guide here</strong><span>Excel / CSV, or select guide photos · JPG, PNG, WEBP</span></div><span class="drop-hint">or</span><button class="btn small" id="browseBtn">Browse files</button></div><div class="panel-sub" style="padding:0 14px 12px">Multiple consignee names for one van are combined and marked LCL. Existing yard locations and statuses remain in place when a guide refreshes a record.</div></div>'
-          : '<div class="panel"><div class="panel-head"><div><div class="panel-title">New imports</div><div class="panel-sub">Loading guide uploads are reserved for Operations Clerks and Administrators.</div></div></div><div class="panel-sub" style="padding:0 14px 12px">Sign in with an Operations Clerk or Administrator account to upload a manifest. JSON backups can be restored while signed out.</div></div>';
-        $('#loadingPage').innerHTML = '<div class="page-head"><div><div class="eyebrow">Yard operations overview</div><h1>Dashboard</h1><p class="page-desc">Review new manifests, yard receipts, and current van status.</p></div><div class="head-actions"><button class="btn" id="exportBtn">' + icon('download') + 'Backup</button><button class="btn primary" id="shareBtn">' + icon('share') + 'Share snapshot</button></div></div><div class="dashboard-role-note">' + roleNote + '</div><div class="dashboard-grid">' + cards + '</div>' + importPanel + detail;
+          : '<div class="panel"><div class="panel-head"><div><div class="panel-title">New imports</div><div class="panel-sub">Loading guide uploads are reserved for Operations Clerks and Administrators.</div></div></div><div class="panel-sub" style="padding:0 14px 12px">Sign in with an Operations Clerk or Administrator account to upload a manifest. Only an Administrator can restore a JSON backup.</div></div>';
+        const backupActions = canExportBackup() ? '<button class="btn" id="exportBtn">' + icon('download') + 'Backup</button>' : '';
+        const restoreAction = isAdministrator() ? '<button class="btn" id="restoreBtn">' + icon('upload') + 'Restore backup</button>' : '';
+        $('#loadingPage').innerHTML = '<div class="page-head"><div><div class="eyebrow">Yard operations overview</div><h1>Dashboard</h1><p class="page-desc">Review new manifests, yard receipts, and current van status.</p></div><div class="head-actions">' + backupActions + restoreAction + '</div></div><div class="dashboard-role-note">' + roleNote + '</div><div class="dashboard-grid">' + cards + '</div>' + importPanel + detail;
         bindLoadingEvents();
       }
       function bindLoadingEvents() {
         $('#browseBtn')?.addEventListener('click', () => $('#fileInput').click());
         $('#exportBtn')?.addEventListener('click', exportBackup);
-        $('#shareBtn')?.addEventListener('click', shareSnapshot);
+        $('#restoreBtn')?.addEventListener('click', () => $('#backupInput').click());
         const dz = $('#dropzone');
         if (dz) { dz.addEventListener('dragover', event => { event.preventDefault(); dz.classList.add('dragover'); }); dz.addEventListener('dragleave', () => dz.classList.remove('dragover')); dz.addEventListener('drop', event => { event.preventDefault(); dz.classList.remove('dragover'); handleSelectedFiles(event.dataTransfer.files); }); }
         $$('[data-dashboard-category]').forEach(button => button.addEventListener('click', () => { state.dashboardCategory = button.dataset.dashboardCategory; state.dashboardPage = 1; renderLoading(); }));
@@ -1296,7 +1412,7 @@
         }
         const stackVisual = state.selectedBay === 'D' || state.selectedBay === 'E' ? pairedVisual : `<div class="panel yard-stack-visual"><div class="panel-head"><div><div class="panel-title">Exact stack positions · ${sectionBlockLabel(selectedSection,state.selectedBlock)}</div><div class="panel-sub">Select an occupied tile to move that van, or an open tile to place one.</div></div></div>${renderStackFace(selectedSection,state.selectedBlock)}<div class="yard-note">Levels run from the highest at the top down to Level 1 at the base. Position #1 starts at the front stack’s highest level and counts down stack by stack toward the rear. Empty spaces are skipped.</div></div>`;
         $('#yardPage').innerHTML = `
-          <div class="page-head"><div><div class="eyebrow">Yard inventory</div><h1>Yard view</h1><p class="page-desc">Choose a bay and block. Bays D and E show their front and back faces with a small separation between them.</p></div><div class="head-actions"><button class="btn" id="yardExport">${icon('download')}Backup</button><button class="btn primary" id="yardShare">${icon('share')}Share snapshot</button></div></div>
+          <div class="page-head"><div><div class="eyebrow">Yard inventory</div><h1>Yard view</h1><p class="page-desc">Choose a bay and block. Bays D and E show their front and back faces with a small separation between them.</p></div><div class="head-actions">${canExportBackup() ? `<button class="btn" id="yardExport">${icon('download')}Backup</button>` : ''}</div></div>
           <div class="panel"><div class="panel-head"><div><div class="panel-title">Bay overview</div><div class="panel-sub">Choose a bay side, then select a block tile below.</div></div><span class="panel-meta">${assignedRecords().length} vans placed</span></div><div class="bay-strip">${bayCards}</div></div>
           <div class="yard-lower"><div class="panel"><div class="panel-head"><div><div class="panel-title">${sectionLabel(selectedSection)} blocks</div><div class="panel-sub">Block labels identify the bay and side. Capacity depends on its stack lanes.</div></div><span class="panel-meta">${sectionCount} vans · ${blocks.length} blocks</span></div><div class="blocks">${blocksHtml}</div></div>
             <div class="yard-side"><div class="panel"><div class="panel-head"><div><div class="panel-title">${sectionBlockLabel(selectedSection,state.selectedBlock)} inventory</div><div class="panel-sub">Sorted by front-to-rear stack position.</div></div><span class="panel-meta">${selectedItems.length} / ${capacity} vans</span></div><div class="inventory-list">${inventory}</div></div>
@@ -1318,7 +1434,7 @@
           else showSlotPicker(info.bay,info.face,block,...button.dataset.stackSlot.split(':').map(Number));
         }));
         $$('.open-loading').forEach(button => button.addEventListener('click',() => setPage('loading')));
-        $('#yardExport')?.addEventListener('click',exportBackup); $('#yardShare')?.addEventListener('click',shareSnapshot);
+        $('#yardExport')?.addEventListener('click',exportBackup);
       }
       function openAddVan(prefill = '') {
         state.manualDraft = { van:String(prefill || '').trim(),consignee:'',vessel:'',voyage:'',loadType:'' };
@@ -1568,7 +1684,7 @@
         const sourceColumns = renderShiftColumns(source, 'source');
         const destinationColumns = renderShiftColumns(destination, 'destination');
         $('#shiftPage').innerHTML = `
-          <div class="page-head"><div><div class="eyebrow">Fast yard moves</div><h1>Quick shift</h1><p class="page-desc">Move a van between any block in the yard, including across bays and front/back sides.</p></div><div class="head-actions"><button class="btn" id="shiftExport">${icon('download')}Backup</button><button class="btn primary" id="shiftShare">${icon('share')}Share snapshot</button></div></div>
+          <div class="page-head"><div><div class="eyebrow">Fast yard moves</div><h1>Quick shift</h1><p class="page-desc">Move a van between any block in the yard, including across bays and front/back sides.</p></div><div class="head-actions">${canExportBackup() ? `<button class="btn" id="shiftExport">${icon('download')}Backup</button>` : ''}</div></div>
           <div class="panel shift-yard-panel"><div class="panel-head"><div><div class="panel-title">Yard layout</div><div class="panel-sub">Choose the source and destination sections from the yard map.</div></div><div class="shift-route-summary"><span>From <strong>${escapeHtml(sectionLabel(source))}</strong></span><span>→</span><span>To <strong>${escapeHtml(sectionLabel(destination))}</strong></span></div></div>${mapLayout}<div class="yard-map-legend"><span><i class="route-dot from"></i>From · ${sourceCount} vans</span><span><i class="route-dot to"></i>To · ${destinationCount} vans</span></div></div>
           <div class="shift-route-panels"><div class="panel"><div class="panel-head"><div><div class="panel-title">From · ${escapeHtml(sectionLabel(source))}</div><div class="panel-sub">${sourceCount} vans · use arrows for neighboring blocks or choose Move to…</div></div><div class="shift-scroll-actions"><button class="shift-scroll-btn" id="scrollFromLeft" aria-label="Scroll source blocks left">‹</button><button class="shift-scroll-btn" id="scrollFromRight" aria-label="Scroll source blocks right">›</button></div></div><div class="shift-scroller" id="shiftFromScroller" tabindex="0"><div class="shift-columns">${sourceColumns}</div></div></div>
             <div class="panel"><div class="panel-head"><div><div class="panel-title">To · ${escapeHtml(sectionLabel(destination))}</div><div class="panel-sub">Drop a van on any block here or use Move to… on its card.</div></div><div class="shift-scroll-actions"><button class="shift-scroll-btn" id="scrollToLeft" aria-label="Scroll destination blocks left">‹</button><button class="shift-scroll-btn" id="scrollToRight" aria-label="Scroll destination blocks right">›</button></div></div><div class="shift-scroller" id="shiftToScroller" tabindex="0"><div class="shift-destination-columns">${destinationColumns}</div></div><div class="shift-footer">Capacity for this destination is ${blockCapacity(SECTION_BY_KEY[destination]?.bay,SECTION_BY_KEY[destination]?.face)} vans per block, based on its stack lanes. Full blocks cannot receive another van.</div></div></div>`;
@@ -1596,7 +1712,7 @@
           $(`#${leftId}`)?.addEventListener('click', () => $(`#${scrollerId}`).scrollBy({ left: -Math.round($(`#${scrollerId}`).clientWidth * .8), behavior: 'smooth' }));
           $(`#${rightId}`)?.addEventListener('click', () => $(`#${scrollerId}`).scrollBy({ left: Math.round($(`#${scrollerId}`).clientWidth * .8), behavior: 'smooth' }));
         }
-        $('#shiftExport')?.addEventListener('click', exportBackup); $('#shiftShare')?.addEventListener('click', shareSnapshot);
+        $('#shiftExport')?.addEventListener('click', exportBackup);
       }
       function shiftVan(id, destinationSection, destinationBlock) {
         if (!canOperateYard()) { toast('Quick shift is restricted to Field Operators'); return; }
@@ -1628,41 +1744,12 @@
       function setPage(page) { if (!canAccessPage(page)) { toast('This page is not available for the assigned role'); return; } state.page = page; updateNav(); if (page === 'yard') renderYard(); else if (page === 'finder') renderFinder(); else if (page === 'shift') renderShift(); else if (page === 'manual') renderManual(); else if (page === 'history') renderHistory(); else if (page === 'users') refreshTeamUsers(); else if (page === 'loading') renderLoading(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
       function toast(message) { const el = $('#toast'); el.textContent = message; el.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.remove('show'), 2600); }
       function exportBackup() {
-        const blob = new Blob([JSON.stringify({ app: 'Container Van Locator', version: 3, exportedAt: new Date().toISOString(), records: state.records, history: state.history, deletedRecords: state.deletedRecords }, null, 2)], { type: 'application/json' });
-        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `container-van-locator-${new Date().toISOString().slice(0,10)}.json`; a.click(); URL.revokeObjectURL(a.href); toast('Backup downloaded');
-      }
-      function bytesToBase64Url(bytes) { let binary = ''; for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/,''); }
-      async function shareSnapshot() {
-        if (!state.records.length) { toast('Upload a loading guide before sharing a snapshot'); return; }
-        let url = '';
-        try {
-          const data = new TextEncoder().encode(JSON.stringify({ v: 3, records: state.records, history: state.history, deletedRecords: state.deletedRecords }));
-          let bytes = data;
-          if ('CompressionStream' in window) { const stream = new Blob([data]).stream().pipeThrough(new CompressionStream('gzip')); bytes = new Uint8Array(await new Response(stream).arrayBuffer()); }
-          url = `${location.href.split('#')[0]}#share=${bytesToBase64Url(bytes)}`;
-          if (url.length > 100000) { toast('This list is too large for a link. Download a backup instead.'); return; }
-          if (navigator.share) {
-            try { await navigator.share({ title: 'Container Van Locator', text: 'View this yard snapshot', url }); toast('Share sheet opened'); return; }
-            catch (error) { if (error?.name === 'AbortError') return; }
-          }
-          await navigator.clipboard.writeText(url); toast('Share link copied to clipboard');
-        } catch { if (url) openShareFallback(url); else toast('Could not create a share link in this browser'); }
-      }
-      function openShareFallback(url) {
-        modal(`<div class="modal-head"><div><h2>Share yard snapshot</h2><p>Copy this link and send it to your team.</p></div><button class="icon-btn close-modal">×</button></div><div class="modal-body"><div class="field"><label for="shareLink">Share link</label><input id="shareLink" value="${escapeHtml(url)}" readonly></div><div class="modal-actions"><button class="btn primary" id="copyLink">Copy link</button></div></div>`);
-        $('#copyLink').addEventListener('click', async () => { $('#shareLink').select(); try { await navigator.clipboard.writeText(url); } catch { document.execCommand('copy'); } toast('Link copied'); closeModal(); });
-      }
-      async function decodeShared() {
-        const hash = location.hash.slice(1); const match = hash.match(/(?:^|&)share=([^&]+)/); if (!match) return;
-        try {
-          const s = match[1].replace(/-/g, '+').replace(/_/g, '/'); const binary = atob(s + '='.repeat((4 - s.length % 4) % 4)); const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
-          let text;
-          if (bytes[0] === 0x1f && bytes[1] === 0x8b && 'DecompressionStream' in window) text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-          else text = new TextDecoder().decode(bytes);
-          const parsed = JSON.parse(text); if (!Array.isArray(parsed.records)) throw new Error('Invalid snapshot');
-          state.records = cleanRecords(parsed.records); state.history = Array.isArray(parsed.history) ? parsed.history : state.history; state.deletedRecords = parsed.deletedRecords && typeof parsed.deletedRecords === 'object' ? parsed.deletedRecords : {}; normalizePositions(); state.sharedSnapshot = true;
-          $('#sharedCount').textContent = `${state.records.length} vans · this snapshot is ready to view.`; $('#sharedBanner').classList.add('show');
-        } catch { toast('Could not read this shared snapshot link'); }
+        if (!canExportBackup()) { toast('Only Operations Clerks and Administrators can download a backup.'); return; }
+        modal(`<div class="modal-head"><div><h2>Download yard backup</h2><p>Save a copy of the shared records and History.</p></div><button class="icon-btn close-modal">×</button></div><div class="modal-body"><p class="gate-note">This file contains consignee and location data. Keep it somewhere safe.</p><div class="modal-actions"><button class="btn primary" id="downloadBackupNow">Download backup</button></div></div>`);
+        $('#downloadBackupNow').addEventListener('click', () => {
+          downloadDataFile({ app: 'Container Van Locator', version: 3, exportedAt: new Date().toISOString(), records: state.records, history: state.history, deletedRecords: state.deletedRecords }, `container-van-locator-${new Date().toISOString().slice(0,10)}.json`);
+          closeModal(); toast('Backup downloaded');
+        });
       }
       function modal(html, wide = false) { const el = $('#modalBackdrop'); el.innerHTML = `<div class="modal ${wide ? 'wide' : ''}">${html}</div>`; el.classList.add('open'); $$('.close-modal', el).forEach(b => b.addEventListener('click', closeModal)); el.addEventListener('click', e => { if (e.target === el) closeModal(); }, { once: true }); }
       function closeModal() { if (state.ocrRunning) return; $('#modalBackdrop').classList.remove('open'); if (state.photoObjectUrl) { URL.revokeObjectURL(state.photoObjectUrl); state.photoObjectUrl = null; } }
@@ -1673,7 +1760,8 @@
         if (user) {
           const role = service.currentRole();
           const roleCopy = role === 'operations-clerk' ? 'You can upload and refresh manifests. Yard changes are reserved for Field Operators.' : role === 'field-operator' ? 'You can see consignee, vessel, voyage, and load type details, place and move vans, and update yard statuses.' : role === 'management' ? 'You can review the full manifest and yard records. Manifest uploads and yard changes are read-only.' : role === 'administrator' ? 'You can use all app functions and assign roles to signed-up team accounts.' : 'This account has no shared access yet. Ask an Administrator to assign a role in User management.';
-          modal(`<div class="modal-head"><div><h2>Shared yard account</h2><p>Signed in as ${escapeHtml(user.email || 'team member')}</p></div><button class="icon-btn close-modal">×</button></div><div class="modal-body"><p class="modal-info"><strong>${escapeHtml(roleLabel(role))}</strong><br>${escapeHtml(roleCopy)}</p><div class="modal-actions"><button class="btn" id="syncNowBtn">Sync now</button>${role === 'administrator' ? '<button class="btn" id="manageUsersBtn">User management</button>' : ''}<button class="btn danger" id="signOutBtn">Sign out</button></div></div>`);
+          modal(`<div class="modal-head"><div><h2>Shared yard account</h2><p>Signed in as ${escapeHtml(user.email || 'team member')}</p></div><button class="icon-btn close-modal">×</button></div><div class="modal-body"><p class="modal-info"><strong>${escapeHtml(roleLabel(role))}</strong><br>${escapeHtml(roleCopy)}</p><div class="modal-actions">${canUploadGuide() && legacyData() ? '<button class="btn" id="reviewLegacyBtn">Review older local data</button>' : ''}<button class="btn" id="syncNowBtn">Sync now</button>${role === 'administrator' ? '<button class="btn" id="manageUsersBtn">User management</button>' : ''}<button class="btn danger" id="signOutBtn">Sign out</button></div></div>`);
+          $('#reviewLegacyBtn')?.addEventListener('click', () => { closeModal(); state.legacyPromptUid = state.firebaseUid; showGate('gateMigration'); });
           $('#syncNowBtn').addEventListener('click', async () => { try { await service.syncNow(); closeModal(); } catch (error) { if (!error?.statusAlreadyShown) toast(firebaseErrorMessage(error)); } });
           $('#manageUsersBtn')?.addEventListener('click', () => { closeModal(); setPage('users'); });
           $('#signOutBtn').addEventListener('click', async () => { try { await service.signOut(); closeModal(); } catch (error) { toast(firebaseErrorMessage(error)); } });
@@ -1685,25 +1773,190 @@
         $('#createAccountBtn').addEventListener('click', async () => { try { await service.createAccount(email(),password()); closeModal(); toast('Account created. Connecting to the shared yard…'); } catch (error) { toast(firebaseErrorMessage(error)); } });
         $('#resetPasswordBtn').addEventListener('click', async () => { try { if (!email()) { toast('Enter your email address first'); return; } await service.resetPassword(email()); toast('Password reset email sent'); } catch (error) { toast(firebaseErrorMessage(error)); } });
       }
+      const gatePanelIds = ['gateLoading','gateSignIn','gateCreate','gateWaiting','gateProblem','gateLegacy','gateMigration'];
+      function showGate(panel, message = '') {
+        const gate = $('#accessGate'); if (!gate) return;
+        document.body.classList.add('access-locked'); gate.hidden = false;
+        gatePanelIds.forEach(id => { const el = $('#' + id); if (el) el.hidden = id !== panel; });
+        if (panel === 'gateLoading') $('#gateLoadingText').textContent = message || 'Checking your account…';
+        const error = $('#gateError'); if (error && panel !== 'gateSignIn') error.textContent = '';
+      }
+      function revealAuthorizedApp(status = 'synced') {
+        const gate = $('#accessGate'); if (gate) gate.hidden = true;
+        state.legacyPromptUid = '';
+        document.body.classList.remove('access-locked'); state.accessReadyUid = state.firebaseUid;
+        const indicator = $('#topSyncStatus');
+        if (indicator) { indicator.dataset.state = status; const text = $('#syncStatusText'); if (text) text.textContent = ({ synced:'Shared and up to date', offline:'Offline · saved here', 'pending-rejected':'Some changes need attention' })[status] || 'Shared and up to date'; }
+        render();
+      }
+      function showPendingAccess(user) {
+        $('#gateWaitingEmail').textContent = user?.email ? `Signed in as ${user.email}.` : 'Signed in to this account.';
+        $('#gateVerification').textContent = user?.emailVerified ? 'Email status: verified.' : 'Email status: not verified. Verification is optional; an Administrator must assign a role before shared data is available.';
+        $('#gateResendVerification').hidden = !!user?.emailVerified;
+        showGate('gateWaiting');
+      }
+      function showLegacyAccess() {
+        const seenKey = `container-van-locator-legacy-viewed-${state.firebaseUid}`;
+        if (localStorage.getItem(seenKey) === '1') return false;
+        const role = state.firebaseRole, canImport = ['operations-clerk','administrator'].includes(role);
+        if (canImport) {
+          const old = legacyData();
+          $('#gateMigrationText').textContent = `This browser has an older local copy with ${old?.records?.length || 0} van records and ${old?.history?.length || 0} history entries. It has not been uploaded.`;
+          state.legacyPromptUid = state.firebaseUid; showGate('gateMigration'); return true;
+        }
+        $('#gateLegacyText').textContent = 'This browser has an older local copy. It is preserved on this device and was not uploaded. Field Operators and Management can use the shared yard; ask an Operations Clerk or Administrator to import this older copy if needed.';
+        const actions = $('#gateLegacyActions'); actions.innerHTML = '<button class="btn primary" type="button" id="gateLegacyContinue">Continue to shared yard</button><button class="btn danger" type="button" id="gateLegacySignOut">Sign out</button>';
+        state.legacyPromptUid = state.firebaseUid;
+        $('#gateLegacyContinue').addEventListener('click', () => { try { localStorage.setItem(seenKey,'1'); } catch {} revealAuthorizedApp('synced'); });
+        $('#gateLegacySignOut').addEventListener('click', () => window.yardFirebase?.signOut().catch(error => { $('#gateLegacyText').textContent = firebaseErrorMessage(error); }));
+        showGate('gateLegacy'); return true;
+      }
+      function showLegacyForAuthorizedUser(status) {
+        if (state.legacyPromptUid === state.firebaseUid) {
+          if (['operations-clerk','administrator'].includes(state.firebaseRole)) { showGate('gateMigration'); return true; }
+          state.legacyPromptUid = '';
+          if (showLegacyAccess()) return true;
+          revealAuthorizedApp(status); return true;
+        }
+        if (state.legacyMigrationBusy || !legacyData()) return false;
+        if (showLegacyAccess()) return true;
+        revealAuthorizedApp(status); return true;
+      }
+      function wireAccessGate() {
+        $('#gateShowCreate').addEventListener('click', () => { $('#gateCreateEmail').value = $('#gateEmail').value; showGate('gateCreate'); });
+        $('#gateBackSignIn').addEventListener('click', () => showGate('gateSignIn'));
+        $('#gateSignInForm').addEventListener('submit', async event => {
+          event.preventDefault(); const button = event.submitter; if (button) button.disabled = true;
+          $('#gateError').textContent = '';
+          try { await window.yardFirebase.signIn($('#gateEmail').value.trim(), $('#gatePassword').value); }
+          catch (error) { $('#gateError').textContent = firebaseErrorMessage(error); }
+          finally { if (button) button.disabled = false; }
+        });
+        $('#gateCreateForm').addEventListener('submit', async event => {
+          event.preventDefault(); const button = event.submitter; if (button) button.disabled = true;
+          $('#gateCreateError').textContent = '';
+          try {
+            await window.yardFirebase.createAccount($('#gateCreateEmail').value.trim(), $('#gateCreatePassword').value);
+            try { await window.yardFirebase.sendVerificationEmail(); }
+            catch (error) { $('#gateWaitingError').textContent = `Account created, but a verification email could not be sent: ${firebaseErrorMessage(error)}`; }
+          } catch (error) { $('#gateCreateError').textContent = firebaseErrorMessage(error); }
+          finally { if (button) button.disabled = false; }
+        });
+        $('#gateForgot').addEventListener('click', async () => {
+          const email = $('#gateEmail').value.trim(); if (!email) { $('#gateError').textContent = 'Enter your email address first.'; return; }
+          try { await window.yardFirebase.resetPassword(email); $('#gateError').textContent = 'Password reset email sent. Check your inbox.'; }
+          catch (error) { $('#gateError').textContent = firebaseErrorMessage(error); }
+        });
+        $('#gateResendVerification').addEventListener('click', async () => {
+          try { await window.yardFirebase.sendVerificationEmail(); $('#gateWaitingError').textContent = 'Verification email sent. Check your inbox.'; }
+          catch (error) { $('#gateWaitingError').textContent = firebaseErrorMessage(error); }
+        });
+        $('#gateCheckAgain').addEventListener('click', async () => {
+          $('#gateWaitingError').textContent = '';
+          try { await window.yardFirebase.refreshAccountAndSync(); }
+          catch (error) { if (error?.code !== 'role-required') $('#gateWaitingError').textContent = firebaseErrorMessage(error); }
+        });
+        $('#gateSignOut').addEventListener('click', () => window.yardFirebase?.signOut().catch(error => { $('#gateWaitingError').textContent = firebaseErrorMessage(error); }));
+        $('#gateRetry').addEventListener('click', async () => {
+          const service = window.yardFirebase;
+          if (service?.currentUser()) { try { await service.syncNow(); } catch (error) { $('#gateProblemText').textContent = firebaseErrorMessage(error); } }
+          else location.reload();
+        });
+        $('#gateProblemSignOut').addEventListener('click', () => window.yardFirebase?.signOut().catch(() => {}));
+        $('#gateLegacyBackup').addEventListener('click', () => {
+          const old = legacyData(); if (!old) return;
+          downloadDataFile(old, `container-van-locator-legacy-${new Date().toISOString().slice(0,10)}.json`);
+          toast('Older local backup downloaded. Keep it somewhere safe.');
+        });
+        $('#gateLegacyImport').addEventListener('click', async () => {
+          const old = legacyData(); if (!old || !canUploadGuide()) return;
+          state.legacyMigrationBusy = true; $('#gateLegacyImport').disabled = true; $('#gateMigrationError').textContent = '';
+          const byId = new Map(state.records.map(record => [record.id, record]));
+          for (const item of cleanRecords(old.records)) {
+            const prior = byId.get(item.id);
+            if (!prior || (Date.parse(item.updatedAt || '') || 0) > (Date.parse(prior.updatedAt || '') || 0)) byId.set(item.id, item);
+          }
+          state.records = Array.from(byId.values());
+          const knownHistory = new Set(state.history.map(event => event.id));
+          if (Array.isArray(old.history)) state.history.push(...old.history.filter(event => event?.id && !knownHistory.has(event.id)));
+          if (old.deletedRecords && typeof old.deletedRecords === 'object') {
+            for (const [id, at] of Object.entries(old.deletedRecords)) if (!state.deletedRecords[id] || (Date.parse(at) || 0) > (Date.parse(state.deletedRecords[id]) || 0)) state.deletedRecords[id] = at;
+          }
+          normalizePositions(); save(true); render();
+          try {
+            const result = await window.yardFirebase.saveData({ records: state.records, history: state.history, deletedRecords: state.deletedRecords });
+            if (result?.skipped) throw new Error('Connect to the internet and sync before merging this older copy. It is still saved on this device.');
+            if (result?.rejected) throw new Error(`${result.rejected} changes were rejected. The older copy is still saved on this device.`);
+            localStorage.removeItem(LEGACY_DATA_KEY); state.legacyMigrationBusy = false; revealAuthorizedApp('synced'); toast('Older device data merged into the shared yard.');
+          } catch (error) { state.legacyMigrationBusy = false; $('#gateLegacyImport').disabled = false; $('#gateMigrationError').textContent = firebaseErrorMessage(error); }
+        });
+        $('#gateMigrationContinue').addEventListener('click', () => { try { localStorage.setItem(`container-van-locator-legacy-viewed-${state.firebaseUid}`,'1'); } catch {} revealAuthorizedApp('synced'); });
+        $('#gateLegacyDiscard').addEventListener('click', () => {
+          if (!confirm('Discard the older local copy? This cannot be undone unless you downloaded a backup first.')) return;
+          localStorage.removeItem(LEGACY_DATA_KEY); revealAuthorizedApp('synced');
+        });
+      }
       function updateCloudStatus(detail = {}) {
-        const priorUser = state.firebaseUser, priorRole = state.firebaseRole;
-        state.firebaseUser = !!detail.user; state.firebaseRole = detail.role || '';
+        firebaseStatusSeen = true;
+        const priorUser = state.firebaseUser, priorRole = state.firebaseRole, priorUid = state.firebaseUid;
+        const nextUid = detail.user?.uid || '';
+        if (priorUid && priorUid !== nextUid) { preserveWorkspace(priorUid); resetWorkspace(); state.accessReadyUid = ''; state.legacyPromptUid = ''; }
+        state.firebaseUser = !!detail.user; state.firebaseUid = nextUid; state.firebaseRole = detail.role || '';
         $('.app').classList.toggle('role-readonly', !!state.firebaseUser && !canOperateYard());
-        const status = detail.status || 'local', text = ({ loading:'Connecting…', local:'Local workspace', syncing:'Syncing shared yard…', synced:'Shared and up to date', offline:'Offline · saved here', error:'Sync needs attention', 'pending-rejected':'Some changes need attention', 'role-required':'Role required' })[status] || 'Local workspace';
+        const status = detail.status || 'local', text = ({ loading:'Connecting…', local:'Sign-in required', 'checking-access':'Checking account access…', syncing:'Syncing shared yard…', synced:'Shared and up to date', offline:'Offline · saved here', error:'Sync needs attention', 'pending-rejected':'Some changes need attention', 'role-required':'Role required' })[status] || 'Sign-in required';
         const indicator = $('#topSyncStatus'); if (indicator) { indicator.dataset.state = status; $('#syncStatusText').textContent = text; }
         const button = $('#accountBtn'); if (button) { button.textContent = detail.user ? 'Account' : 'Sign in'; button.title = detail.user ? `${detail.user.email || 'Team member'} · ${roleLabel(state.firebaseRole)}` : 'Sign in to enable shared syncing'; button.setAttribute('aria-label',button.title); }
         const title = $('#storageTitle'), copy = $('#storageCopy'); if (title) title.textContent = detail.user ? (status === 'synced' ? 'Shared yard synced' : 'Shared yard account') : 'Saved on this device';
         if (copy) copy.textContent = detail.user ? (status === 'error' || status === 'role-required' || status === 'pending-rejected' ? detail.message : `Role: ${roleLabel(state.firebaseRole)}. ${status === 'synced' ? 'Your changes are saved on this device and shared with the team.' : 'Connecting this device to the team’s shared yard list.'}`) : 'Sign in to keep this yard list synced with the team.';
-        if ((status === 'error' || status === 'role-required') && detail.message) { if (status === 'error') toast(detail.message); }
         if (!canAccessPage(state.page)) state.page = 'loading';
+        if (status === 'local' || !detail.user) {
+          if (priorUid) { preserveWorkspace(priorUid); resetWorkspace(); localStorage.removeItem(LAST_UID_KEY); localStorage.removeItem(USER_ROLE_PREFIX + priorUid); }
+          state.legacyPromptUid = '';
+          state.firebaseUser = false; state.firebaseUid = ''; state.firebaseRole = ''; state.accessReadyUid = '';
+          showGate('gateSignIn'); render(); return;
+        }
+        if (status === 'role-required') { clearCachedRole(nextUid); state.firebaseRole = ''; state.accessReadyUid = ''; state.legacyPromptUid = ''; showPendingAccess(detail.user); return; }
+        if (status === 'checking-access') { showGate('gateLoading', 'Checking your team access…'); return; }
+        if (status === 'loading') { if (state.accessReadyUid !== nextUid) showGate('gateLoading'); return; }
+        if (status === 'syncing') { if (state.legacyPromptUid === nextUid) return; if (state.accessReadyUid !== nextUid) showGate('gateLoading', 'Loading the shared yard…'); return; }
+        if (status === 'error') {
+          if (detail.code === 'permission-denied' || detail.code === 'firestore/permission-denied') { clearCachedRole(nextUid); state.accessReadyUid = ''; }
+          if (state.legacyPromptUid === nextUid && detail.code !== 'permission-denied') return;
+          if (state.accessReadyUid === nextUid && state.firebaseRole && detail.code !== 'permission-denied') {
+            if (document.body.classList.contains('access-locked')) revealAuthorizedApp('offline');
+            else toast(detail.message || 'Sync needs attention. Your device copy is safe.');
+            return;
+          }
+          let cachedRole = '';
+          try { cachedRole = localStorage.getItem(USER_ROLE_PREFIX + nextUid) || ''; } catch {}
+          const canUseCurrentCopy = state.accessReadyUid === nextUid && state.firebaseUid === nextUid;
+          const hasCachedCopy = loadUserCache(nextUid);
+          if (detail.code !== 'permission-denied' && cachedRole && ['operations-clerk','field-operator','management','administrator'].includes(cachedRole) && (canUseCurrentCopy || hasCachedCopy)) {
+            state.firebaseUser = true; state.firebaseUid = nextUid; state.firebaseRole = cachedRole; state.accessReadyUid = nextUid;
+            if (legacyData()) { if (!showLegacyAccess()) revealAuthorizedApp('offline'); }
+            else revealAuthorizedApp('offline');
+            return;
+          }
+          $('#gateProblemText').textContent = detail.message || 'Your account could not be checked. Connect to the internet and try again.'; showGate('gateProblem'); return;
+        }
+        if (['synced','pending-rejected','offline'].includes(status) && state.firebaseUser && state.firebaseRole) {
+          try { localStorage.setItem(OWNER_KEY,nextUid); localStorage.setItem(LAST_UID_KEY,nextUid); localStorage.setItem(USER_ROLE_PREFIX + nextUid,state.firebaseRole); } catch {}
+          if (legacyData()) { showLegacyForAuthorizedUser(status); return; }
+          revealAuthorizedApp(status);
+          if (status === 'pending-rejected' && detail.message) toast(detail.message);
+          return;
+        }
         if (priorUser !== state.firebaseUser || priorRole !== state.firebaseRole) render();
       }
       window.yardLocatorBridge = {
-        getSnapshot: () => ({ records: state.records, history: state.history, deletedRecords: state.deletedRecords }),
-        applyCloudSnapshot: data => { state.records = cleanRecords(Array.isArray(data.records) ? data.records : []); state.history = Array.isArray(data.history) ? data.history : []; state.deletedRecords = data.deletedRecords && typeof data.deletedRecords === 'object' ? data.deletedRecords : {}; normalizePositions(); save(true); render(); },
+        getSnapshot: uid => uid && uid !== state.firebaseUid ? { records: [], history: [], deletedRecords: {} } : ({ records: state.records, history: state.history, deletedRecords: state.deletedRecords }),
+        loadUserCache: uid => loadUserCache(uid),
+        rememberRole: (uid, role) => { try { localStorage.setItem(USER_ROLE_PREFIX + uid,role); } catch {} },
+        applyCloudSnapshot: data => { state.records = cleanRecords(Array.isArray(data.records) ? data.records : []); state.history = Array.isArray(data.history) ? data.history : []; state.deletedRecords = data.deletedRecords && typeof data.deletedRecords === 'object' ? data.deletedRecords : {}; normalizePositions(); knownRecordIds = new Set(state.records.map(record => record.id)); save(true); render(); },
         toast
       };
       window.addEventListener('yardfirebase-status', event => updateCloudStatus(event.detail));
+      wireAccessGate();
       $('#accountBtn').addEventListener('click', openAccountModal);
       function parseDelimited(text, delimiter) {
         const rows = []; let row = [], cell = '', quoted = false;
@@ -1715,27 +1968,41 @@
       function isPhotoFile(file) { return /\.(png|jpe?g|webp)$/i.test(file.name); }
       function handleSelectedFiles(fileList) {
         const files = Array.from(fileList || []); if (!files.length) return;
-        if (!canUploadGuide()) { toast('Manifest uploads are restricted to Operations Clerks'); $('#fileInput').value = ''; return; }
-        if (state.firebaseUser && files.some(file => file.name.toLowerCase().endsWith('.json'))) { toast('Restore a JSON backup while signed out. Use a loading guide for shared manifest imports.'); $('#fileInput').value = ''; return; }
+        if (files.some(file => file.name.toLowerCase().endsWith('.json'))) {
+          if (files.length !== 1) { toast('Choose one JSON backup at a time'); return; }
+          importBackupFile(files[0]); return;
+        }
+        if (!canUploadGuide()) { toast('Loading guide uploads are restricted to Operations Clerks and Administrators'); return; }
         if (files.every(isPhotoFile)) { importPhotos(files); return; }
         if (files.length === 1) { importFile(files[0]); return; }
         toast('Select one spreadsheet or a batch of loading guide photos'); $('#fileInput').value = '';
       }
+      async function importBackupFile(file) {
+        if (!isAdministrator()) { toast('Only an Administrator can restore a JSON backup.'); return; }
+        try {
+          const backup = JSON.parse(await file.text());
+          if (!backup || !Array.isArray(backup.records)) { toast('This JSON file is not a Container Van Locator backup'); return; }
+          const imported = cleanRecords(backup.records); if (!imported.length) { toast('No van records found in this backup'); return; }
+          const byId = new Map(state.records.map(record => [record.id, record])); let added = 0, updated = 0;
+          if (backup.deletedRecords && typeof backup.deletedRecords === 'object') Object.assign(state.deletedRecords, backup.deletedRecords);
+          if (Array.isArray(backup.history)) { const known = new Set(state.history.map(event => event.id)); state.history.push(...backup.history.filter(event => event?.id && !known.has(event.id))); }
+          for (const item of imported) {
+            const at = new Date().toISOString(), prior = byId.get(item.id);
+            if (prior) { prior.consignee = item.consignee; prior.loadType = item.loadType; prior.vessel = item.vessel; prior.voyage = item.voyage; if (item.bay && item.block) { prior.bay = item.bay; prior.face = item.face; prior.block = item.block; prior.stack = item.stack; prior.level = item.level; } prior.status = item.status; prior.cyStrippedAt = item.cyStrippedAt; prior.withdrawnAt = item.withdrawnAt; prior.lastPosition = item.lastPosition; prior.updatedAt = at; updated++; }
+            else { item.updatedAt = at; byId.set(item.id, item); added++; }
+          }
+          state.records = Array.from(byId.values()); normalizePositions(); state.loadingPage = 1; state.loadingFilter = 'all'; save(true); render();
+          const result = await window.yardFirebase.saveData({ records: state.records, history: state.history, deletedRecords: state.deletedRecords });
+          if (result?.skipped) toast('Backup restored on this device. Connect and sync to share it with the team.');
+          else if (result?.rejected) toast(`Backup restored on this device; ${result.rejected} changes could not be shared.`);
+          else toast(`Backup restored · ${added} added${updated ? ` · ${updated} updated` : ''}`);
+        } catch (error) { console.error(error); toast('Could not restore this backup. Check that the JSON file is valid.'); }
+      }
       async function importFile(file) {
-        if (!canUploadGuide()) { toast('Manifest uploads are restricted to Operations Clerks'); return; }
+        if (!canUploadGuide()) { toast('Loading guide uploads are restricted to Operations Clerks and Administrators'); return; }
         const ext = file.name.toLowerCase().split('.').pop(); let rows;
         try {
-          if (ext === 'json') {
-            if (state.firebaseUser) { toast('Restore JSON backups while signed out. Use a loading guide for shared manifest imports.'); return; }
-            const backup = JSON.parse(await file.text());
-            if (!backup || !Array.isArray(backup.records)) { toast('This JSON file is not a Container Van Locator backup'); return; }
-            const imported = cleanRecords(backup.records); if (!imported.length) { toast('No van records found in this backup'); return; }
-            const byId = new Map(state.records.map(r => [r.id, r])); const importedAt = new Date().toISOString(), importBatchId = 'batch-' + Date.now() + '-' + Math.random().toString(36).slice(2,7); let added = 0, updated = 0;
-            if (backup.deletedRecords && typeof backup.deletedRecords === 'object') Object.assign(state.deletedRecords, backup.deletedRecords);
-            if (Array.isArray(backup.history)) { const known = new Set(state.history.map(event => event.id)); state.history.push(...backup.history.filter(event => !known.has(event.id))); }
-            for (const item of imported) { const at = new Date().toISOString(), prior = byId.get(item.id); if (prior) { prior.consignee = item.consignee; prior.vessel = item.vessel; prior.voyage = item.voyage; if (item.bay && item.block) { prior.bay = item.bay; prior.block = item.block; prior.stack = item.stack; prior.level = item.level; } prior.status = item.status; prior.cyStrippedAt = item.cyStrippedAt; prior.withdrawnAt = item.withdrawnAt; prior.lastPosition = item.lastPosition; prior.updatedAt = at; updated++; } else { item.updatedAt = at; byId.set(item.id, item); added++; } }
-            state.records = Array.from(byId.values()); normalizePositions(); state.loadingPage = 1; state.loadingFilter = 'all'; save(); render(); $('#fileInput').value = ''; toast(`Backup restored · ${added} added${updated ? ` · ${updated} updated` : ''}`); return;
-          }
+          if (ext === 'json') { await importBackupFile(file); return; }
           if (isPhotoFile(file)) { await importPhotos([file]); return; }
           if (ext === 'csv' || ext === 'tsv') rows = parseDelimited(await file.text(), ext === 'tsv' ? '\t' : ',');
           else {
@@ -1992,7 +2259,7 @@
           }
           else { const at = importedAt; const record = { id:item.id, van:formatContainerNumber(item.van), consignee:item.consignee || '', loadType:item.loadType || 'FCL', vessel:item.vessel || '', voyage:item.voyage || '', bay:'', face:'', block:'', stack:0, level:0, status:'awaiting-location', cyStrippedAt:'', withdrawnAt:'', bypassedAt:'', preAssignedAt:'', yardReceivedAt:'', importedAt, importBatchId, importFileName:fileName, createdAt:at, updatedAt:at }; byId.set(item.id, record); addHistory('incoming-full', record, `Incoming full · added from ${fileName}`); added++; }
         }
-        state.records = Array.from(byId.values()); state.loadingPage = 1; state.loadingFilter = 'all'; state.sharedSnapshot = false; save(); render(); closeModal(); $('#fileInput').value = '';
+        state.records = Array.from(byId.values()); state.loadingPage = 1; state.loadingFilter = 'all'; save(); render(); closeModal(); $('#fileInput').value = '';
         toast(`${added} added${updated ? ` · ${updated} updated` : ''} from ${fileName}`);
       }
       function showSearch(query) {
@@ -2006,17 +2273,29 @@
       }
       $$('.nav-btn').forEach(btn => btn.addEventListener('click', () => { if (btn.dataset.page === 'history') { state.historyVanId = ''; state.historyFilter = 'all'; } setPage(btn.dataset.page); }));
       $$('[data-go-page]').forEach(button => button.addEventListener('click', () => setPage(button.dataset.goPage)));
-      $('#fileInput').addEventListener('change', e => handleSelectedFiles(e.target.files));
+      $('#fileInput').addEventListener('change', e => { handleSelectedFiles(e.target.files); e.target.value = ''; });
+      $('#backupInput').addEventListener('change', e => { const file = e.target.files?.[0]; if (file) importBackupFile(file); e.target.value = ''; });
       $('#globalSearch').addEventListener('input', e => showSearch(e.target.value));
       $('#globalSearch').addEventListener('focus', e => showSearch(e.target.value));
       document.addEventListener('click', e => { if (!e.target.closest('.search-wrap')) $('#searchResults').classList.remove('open'); });
       document.addEventListener('keydown', e => { if (e.key === '/' && !/input|textarea|select/i.test(document.activeElement.tagName)) { e.preventDefault(); (state.page === 'finder' ? $('#finderQuery') : $('#globalSearch'))?.focus(); } if (e.key === 'Escape') closeModal(); });
-      $('#saveShared').addEventListener('click', () => { save(); state.sharedSnapshot = false; $('#sharedBanner').classList.remove('show'); history.replaceState(null, '', location.href.split('#')[0]); toast('Shared snapshot saved on this device'); render(); });
-      $('#dismissShared').addEventListener('click', () => { state.sharedSnapshot = false; loadSaved(); $('#sharedBanner').classList.remove('show'); history.replaceState(null, '', location.href.split('#')[0]); render(); });
+      if (/(?:^|#)share=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
       if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('./sw.js?v=__BUILD_ID__', { updateViaCache: 'none' }).catch(() => {});
       loadSaved(); render();
+      setTimeout(() => {
+        if (firebaseStatusSeen) return;
+        let uid = '', role = '';
+        try { uid = localStorage.getItem(LAST_UID_KEY) || ''; role = uid ? localStorage.getItem(USER_ROLE_PREFIX + uid) || '' : ''; } catch {}
+        if (uid && ['operations-clerk','field-operator','management','administrator'].includes(role) && loadUserCache(uid)) {
+          state.firebaseUser = true; state.firebaseUid = uid; state.firebaseRole = role; state.accessReadyUid = uid;
+          if (legacyData()) { if (!showLegacyAccess()) revealAuthorizedApp('offline'); }
+          else revealAuthorizedApp('offline');
+        } else {
+          $('#gateProblemText').textContent = navigator.onLine ? 'The sign-in service did not start. Reload the page or check your connection.' : 'Connect to the internet once to verify your team account before using this app on this device.';
+          showGate('gateProblem');
+        }
+      }, 7000);
       window.setInterval(() => { if (applyAutoBypass()) render(); }, 5 * 60 * 1000);
-      decodeShared().then(() => { if (state.sharedSnapshot) { state.page = 'yard'; const first = assignedRecords()[0]; if (first) { state.selectedBay = first.bay; state.selectedFace = first.face || ''; state.selectedBlock = first.block; } render(); } });
     })();
   </script>
   <script type="module" src="./firebase-sync.js?v=__BUILD_ID__"></script>

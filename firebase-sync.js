@@ -1,5 +1,5 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-app.js';
-import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-auth.js';
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-auth.js';
 import { getFirestore, collection, doc, getDoc, getDocs, onSnapshot, setDoc, deleteDoc, query, where, writeBatch } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js';
 
 const firebaseConfig = {
@@ -41,8 +41,10 @@ let deniedWriteSignatures = new Map();
 let collectionReady = false;
 let reconcileQueue = Promise.resolve();
 let lastApplied = '';
+let sessionGeneration = 0;
 
 const bridge = () => window.yardLocatorBridge;
+const sessionIsCurrent = (generation, uid) => generation === sessionGeneration && !!currentUser && currentUser.uid === uid;
 const status = (value, extra = {}) => window.dispatchEvent(new CustomEvent('yardfirebase-status', { detail: { status: value, user: currentUser, role: currentRole, ...extra } }));
 const stamp = value => { const time = Date.parse(value || ''); return Number.isFinite(time) ? time : 0; };
 function canonical(value) {
@@ -177,17 +179,19 @@ function mergeWorkspace(local, remoteRecordsMap, remoteManifestsMap, remoteHisto
   };
 }
 
-async function commitEntries(entries, collectionName) {
+async function commitEntries(entries, collectionName, generation = sessionGeneration, uid = currentUser?.uid) {
   const committed = [];
   const rejected = [];
   const writeKey = entry => `${collectionName}:${String(entry.id || entry.value?.id || entry.ref.id)}`;
   const signature = entry => entry.delete ? 'delete' : stable(entry.value);
   const pending = entries.filter(entry => deniedWriteSignatures.get(writeKey(entry)) !== (entry.retrySignature || signature(entry)));
   for (let start = 0; start < pending.length; start += 400) {
+    if (!sessionIsCurrent(generation, uid)) return { committed, rejected, aborted: true };
     const group = pending.slice(start, start + 400), batch = writeBatch(db);
     for (const entry of group) { if (entry.delete) batch.delete(entry.ref); else batch.set(entry.ref, entry.value); }
     try {
       await batch.commit();
+      if (!sessionIsCurrent(generation, uid)) return { committed, rejected, aborted: true };
       committed.push(...group);
     } catch (error) {
       if (error?.code !== 'permission-denied' && error?.code !== 'firestore/permission-denied') {
@@ -195,6 +199,7 @@ async function commitEntries(entries, collectionName) {
         throw error;
       }
       for (const entry of group) {
+        if (!sessionIsCurrent(generation, uid)) return { committed, rejected, aborted: true };
         try {
           if (entry.delete) await deleteDoc(entry.ref);
           else await setDoc(entry.ref, entry.value);
@@ -212,7 +217,8 @@ async function commitEntries(entries, collectionName) {
   return { committed, rejected };
 }
 
-async function pushChanges(data) {
+async function pushChanges(data, generation = sessionGeneration, uid = currentUser?.uid) {
+  if (!sessionIsCurrent(generation, uid)) return;
   if (currentRole === 'management') return;
   const mayWriteManifests = rolesWithManifestWrite.includes(currentRole);
   const recordPhases = [[], [], []];
@@ -230,6 +236,7 @@ async function pushChanges(data) {
   for (const record of data.records || []) {
     const id = String(record.id);
     recordKeyCache.set(id, await recordKey(id));
+    if (!sessionIsCurrent(generation, uid)) return;
     const base = withoutManifest(record);
     const value = wrapper(id, base, String(record.updatedAt || new Date().toISOString()));
     wantedRecords.set(id, value);
@@ -247,6 +254,7 @@ async function pushChanges(data) {
       // Keep local delete intent when the record has never reached Firestore.
       if (!remote) continue;
       if (!recordKeyCache.has(id)) recordKeyCache.set(id, await recordKey(id));
+      if (!sessionIsCurrent(generation, uid)) return;
       const tombstoneAt = remote.deleted ? String(remote.updatedAt) : String(deletedAt || new Date().toISOString());
       const value = wrapper(id, null, tombstoneAt, true);
       wantedRecords.delete(id);
@@ -321,6 +329,7 @@ async function pushChanges(data) {
     const signature = stable(value);
     if (manifestCache.get(id) === signature) continue;
     if (!recordKeyCache.has(id)) recordKeyCache.set(id, await recordKey(id));
+    if (!sessionIsCurrent(generation, uid)) return;
     manifestEntries.push({ id, ref: doc(manifestsRef, recordKeyCache.get(id)), value });
   }
 
@@ -354,9 +363,11 @@ async function pushChanges(data) {
   };
 
   for (let phase = 0; phase < recordPhases.length; phase++) {
+    if (!sessionIsCurrent(generation, uid)) return;
     const entries = recordPhases[phase].filter(entry => !recordPhasesFailed.has(entry.id));
     if (!entries.length) continue;
-    const result = await commitEntries(entries, 'sharedYardRecords');
+    const result = await commitEntries(entries, 'sharedYardRecords', generation, uid);
+    if (result.aborted || !sessionIsCurrent(generation, uid)) return;
     rememberResults('sharedYardRecords', result);
     rejected.push(...result.rejected);
     for (const item of result.rejected) recordPhasesFailed.add(item.id);
@@ -367,7 +378,9 @@ async function pushChanges(data) {
   }
   const safeManifestEntries = manifestEntries.filter(entry => !entry.delete || !recordPhasesFailed.has(entry.id));
   if (safeManifestEntries.length) {
-    const result = await commitEntries(safeManifestEntries, 'sharedYardManifests');
+    if (!sessionIsCurrent(generation, uid)) return;
+    const result = await commitEntries(safeManifestEntries, 'sharedYardManifests', generation, uid);
+    if (result.aborted || !sessionIsCurrent(generation, uid)) return;
     rememberResults('sharedYardManifests', result);
     rejected.push(...result.rejected);
     for (const entry of result.committed) {
@@ -376,7 +389,9 @@ async function pushChanges(data) {
     }
   }
   if (historyEntries.length) {
-    const result = await commitEntries(historyEntries, 'sharedYardHistory');
+    if (!sessionIsCurrent(generation, uid)) return;
+    const result = await commitEntries(historyEntries, 'sharedYardHistory', generation, uid);
+    if (result.aborted || !sessionIsCurrent(generation, uid)) return;
     rememberResults('sharedYardHistory', result);
     rejected.push(...result.rejected);
     for (const entry of result.committed) {
@@ -394,24 +409,27 @@ async function pushChanges(data) {
   }
 }
 
-async function reconcile() {
-  if (!currentUser || !collectionReady || !bridge()) return;
-  const merged = mergeWorkspace(bridge().getSnapshot(), remoteRecords, remoteManifests, remoteHistory, currentRole);
+async function reconcile(generation = sessionGeneration, uid = currentUser?.uid) {
+  if (!sessionIsCurrent(generation, uid) || !collectionReady || !bridge()) return;
+  const merged = mergeWorkspace(bridge().getSnapshot(uid), remoteRecords, remoteManifests, remoteHistory, currentRole);
+  if (!sessionIsCurrent(generation, uid)) return;
   const signature = stable(merged);
   if (signature !== lastApplied) {
     lastApplied = signature;
     bridge().applyCloudSnapshot(merged);
   }
   status(navigator.onLine ? 'syncing' : 'offline');
-  await pushChanges(merged);
+  await pushChanges(merged, generation, uid);
+  if (!sessionIsCurrent(generation, uid)) return;
   if (navigator.onLine && deniedWriteSignatures.size) {
     status('pending-rejected', { message: `${deniedWriteSignatures.size} change${deniedWriteSignatures.size === 1 ? '' : 's'} still need permission. Other changes are shared; your saved device copy is safe. Tap Sync now after the role or rules are corrected.` });
   } else status(navigator.onLine ? 'synced' : 'offline');
 }
 
-function scheduleReconcile() {
-  const task = reconcileQueue.then(reconcile);
+function scheduleReconcile(generation = sessionGeneration, uid = currentUser?.uid) {
+  const task = reconcileQueue.then(() => reconcile(generation, uid));
   reconcileQueue = task.catch(error => {
+    if (!sessionIsCurrent(generation, uid)) return;
     if (Array.isArray(error?.rejected)) console.error('Firestore denied these shared yard changes:', error.rejected.map(item => ({ collection: item.collectionName, id: item.id })));
     else console.error('Shared yard sync failed', error);
     const denied = error?.code === 'permission-denied' || error?.code === 'firestore/permission-denied';
@@ -496,9 +514,10 @@ async function auditLegacyData() {
   };
 }
 
-async function refreshFromServer() {
-  if (!currentUser || !currentRole) return;
+async function refreshFromServer(generation = sessionGeneration, uid = currentUser?.uid) {
+  if (!sessionIsCurrent(generation, uid) || !currentRole) return;
   const cloud = await readCloudCollections();
+  if (!sessionIsCurrent(generation, uid)) return;
   remoteRecords = cloud.records;
   remoteHistory = cloud.history;
   remoteManifests = cloud.manifests;
@@ -506,7 +525,7 @@ async function refreshFromServer() {
   manifestCache = new Map(Array.from(remoteManifests, ([id, value]) => [id, stable(value)]));
   historyCache = new Map(Array.from(remoteHistory, ([id, event]) => [id, stable(event)]));
   collectionReady = true;
-  await scheduleReconcile();
+  await scheduleReconcile(generation, uid);
 }
 
 function stopListeners() {
@@ -520,55 +539,78 @@ function stopListeners() {
 }
 
 async function startSession(user) {
+  const generation = ++sessionGeneration;
+  const uid = user.uid;
   stopListeners();
-  status('syncing');
+  currentRole = '';
+  collectionReady = false;
+  status('checking-access');
   try {
     await ensureTeamMemberProfile(user);
+    if (!sessionIsCurrent(generation, uid)) return;
     const roleSnapshot = await getDoc(doc(db, 'userRoles', user.uid));
+    if (!sessionIsCurrent(generation, uid)) return;
     const role = roleSnapshot.exists() ? String(roleSnapshot.data()?.role || '').toLowerCase() : '';
     if (!['operations-clerk', 'field-operator', 'management', 'administrator'].includes(role)) {
       status('role-required', { role: '', message: 'This account does not have shared access yet. Ask your team Administrator to assign a role in User management.' });
       return;
     }
     currentRole = role;
+    bridge()?.loadUserCache?.(user.uid);
+    bridge()?.rememberRole?.(user.uid, role);
     currentSessionStartedAt = Date.now();
     status('syncing');
-    await refreshFromServer();
+    await refreshFromServer(generation, uid);
+    if (!sessionIsCurrent(generation, uid)) return;
     const canReadLegacy = rolesWithManifestWrite.includes(currentRole);
     const recordsQuery = canReadLegacy ? recordsRef : query(recordsRef, where('safeRecordVersion', '==', SAFE_RECORD_VERSION));
     const historyQuery = canReadLegacy ? historyRef : query(historyRef, where('safeHistoryVersion', '==', SAFE_HISTORY_VERSION));
     stopRecords = onSnapshot(recordsQuery, snapshot => {
+      if (!sessionIsCurrent(generation, uid)) return;
       remoteRecords = readRecords(snapshot);
       recordCache = new Map(Array.from(remoteRecords, ([id, value]) => [id, stable(value)]));
-      scheduleReconcile().catch(() => {});
-    }, error => scheduleReconcileError(error));
+      scheduleReconcile(generation, uid).catch(() => {});
+    }, error => scheduleReconcileError(error, generation, uid));
     if (rolesWithManifestRead.includes(currentRole)) {
       stopManifests = onSnapshot(manifestsRef, snapshot => {
+        if (!sessionIsCurrent(generation, uid)) return;
         remoteManifests = readManifests(snapshot);
         manifestCache = new Map(Array.from(remoteManifests, ([id, value]) => [id, stable(value)]));
-        scheduleReconcile().catch(() => {});
-      }, error => scheduleReconcileError(error));
+        scheduleReconcile(generation, uid).catch(() => {});
+      }, error => scheduleReconcileError(error, generation, uid));
     }
     stopHistory = onSnapshot(historyQuery, snapshot => {
+      if (!sessionIsCurrent(generation, uid)) return;
       remoteHistory = readHistory(snapshot);
       historyCache = new Map(Array.from(remoteHistory, ([id, entry]) => [id, stable(entry)]));
-      scheduleReconcile().catch(() => {});
-    }, error => scheduleReconcileError(error));
+      scheduleReconcile(generation, uid).catch(() => {});
+    }, error => scheduleReconcileError(error, generation, uid));
   } catch (error) {
+    if (!sessionIsCurrent(generation, uid)) return;
     const denied = error?.code === 'permission-denied' || error?.code === 'firestore/permission-denied';
     const message = Array.isArray(error?.rejected) ? error.message : denied
       ? `Firebase denied ${error.collectionName || 'shared yard data'} for this account’s role. The data saved on this device is safe; check the published role rules and marker-filtered reads.`
       : 'Could not connect to the shared yard. Your device copy is safe; check the connection and try again.';
     error.userMessage = message;
-    status('error', { message });
+    status('error', { code: error?.code || '', message });
     throw error;
   }
 }
 
-function scheduleReconcileError(error) {
+function scheduleReconcileError(error, generation = sessionGeneration, uid = currentUser?.uid) {
+  if (!sessionIsCurrent(generation, uid)) return;
   console.error('Shared yard listener failed', error);
   const denied = error?.code === 'permission-denied' || error?.code === 'firestore/permission-denied';
-  status('error', { message: denied ? 'Firebase denied access under this account’s assigned role.' : 'The shared connection stopped. Your device copy is still saved.' });
+  status('error', { code: error?.code || '', message: denied ? 'Firebase denied access under this account’s assigned role.' : 'The shared connection stopped. Your device copy is still saved.' });
+}
+
+async function refreshAccountAndSync() {
+  if (!auth.currentUser) throw new Error('Sign in first');
+  await auth.currentUser.reload();
+  await auth.currentUser.getIdToken(true);
+  currentUser = auth.currentUser;
+  await startSession(currentUser);
+  if (!currentRole) { const error = new Error('This account has no shared role yet. Ask an Administrator to assign one.'); error.code = 'role-required'; throw error; }
 }
 
 window.yardFirebase = {
@@ -576,25 +618,38 @@ window.yardFirebase = {
   currentRole: () => currentRole,
   signIn: (email, password) => signInWithEmailAndPassword(auth, email, password),
   createAccount: (email, password) => createUserWithEmailAndPassword(auth, email, password),
+  sendVerificationEmail: () => auth.currentUser ? sendEmailVerification(auth.currentUser) : Promise.reject(new Error('Sign in before requesting a verification email.')),
   resetPassword: email => sendPasswordResetEmail(auth, email),
   signOut: () => signOut(auth),
   listTeamUsers,
   assignTeamRole,
   auditLegacyData,
-  saveData: () => { if (!currentUser || !currentRole || !collectionReady) return Promise.resolve(); status('syncing'); return scheduleReconcile().catch(() => {}); },
+  saveData: async () => {
+    if (!currentUser || !currentRole || !collectionReady) return { rejected: 0, skipped: true };
+    status('syncing'); await scheduleReconcile();
+    return { rejected: deniedWriteSignatures.size };
+  },
   syncNow: async () => {
     if (!currentUser) throw new Error('Sign in first');
     try { await startSession(currentUser); }
     catch (error) { error.statusAlreadyShown = true; throw error; }
     if (!currentRole) throw new Error('This account has no shared role. Ask your team Administrator to assign one in User management.');
-  }
+    if (deniedWriteSignatures.size) { const error = new Error(`${deniedWriteSignatures.size} changes were denied. Your device copy is safe; shared sync is incomplete.`); error.code = 'permission-denied'; throw error; }
+  },
+  refreshAccountAndSync
 };
 
-window.addEventListener('online', () => { if (currentUser && currentRole) refreshFromServer().catch(scheduleReconcileError); });
+window.addEventListener('online', () => {
+  if (!currentUser) return;
+  if (currentRole) {
+    const generation = sessionGeneration, uid = currentUser.uid;
+    refreshFromServer(generation, uid).catch(error => scheduleReconcileError(error, generation, uid));
+  } else startSession(currentUser).catch(() => {});
+});
 window.addEventListener('offline', () => { if (currentUser) status('offline'); });
 status('loading');
 onAuthStateChanged(auth, user => {
   currentUser = user || null;
-  if (!currentUser) { stopListeners(); status('local'); return; }
+  if (!currentUser) { sessionGeneration++; stopListeners(); status('local'); return; }
   startSession(currentUser).catch(() => {});
 });
