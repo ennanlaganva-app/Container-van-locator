@@ -39,6 +39,7 @@ let manifestCache = new Map();
 let historyCache = new Map();
 let deniedWriteSignatures = new Map();
 let collectionReady = false;
+let cancelInitialSnapshotLoad = null;
 let reconcileQueue = Promise.resolve();
 let lastApplied = '';
 let sessionGeneration = 0;
@@ -440,24 +441,6 @@ function scheduleReconcile(generation = sessionGeneration, uid = currentUser?.ui
   return task;
 }
 
-async function readCloudCollections() {
-  const read = (ref, collectionName) => getDocs(ref).catch(error => {
-    error.collectionName = collectionName;
-    throw error;
-  });
-  const canReadLegacy = rolesWithManifestWrite.includes(currentRole);
-  const recordsQuery = canReadLegacy ? recordsRef : query(recordsRef, where('safeRecordVersion', '==', SAFE_RECORD_VERSION));
-  const historyQuery = canReadLegacy ? historyRef : query(historyRef, where('safeHistoryVersion', '==', SAFE_HISTORY_VERSION));
-  const reads = [read(recordsQuery, 'sharedYardRecords'), read(historyQuery, 'sharedYardHistory')];
-  if (rolesWithManifestRead.includes(currentRole)) reads.push(read(manifestsRef, 'sharedYardManifests'));
-  const snapshots = await Promise.all(reads);
-  return {
-    records: readRecords(snapshots[0]),
-    history: readHistory(snapshots[1]),
-    manifests: rolesWithManifestRead.includes(currentRole) ? readManifests(snapshots[2]) : new Map()
-  };
-}
-
 async function ensureTeamMemberProfile(user) {
   const ref = doc(teamMembersRef, user.uid);
   const snapshot = await getDoc(ref);
@@ -514,21 +497,86 @@ async function auditLegacyData() {
   };
 }
 
-async function refreshFromServer(generation = sessionGeneration, uid = currentUser?.uid) {
-  if (!sessionIsCurrent(generation, uid) || !currentRole) return;
-  const cloud = await readCloudCollections();
-  if (!sessionIsCurrent(generation, uid)) return;
-  remoteRecords = cloud.records;
-  remoteHistory = cloud.history;
-  remoteManifests = cloud.manifests;
-  recordCache = new Map(Array.from(remoteRecords, ([id, value]) => [id, stable(value)]));
-  manifestCache = new Map(Array.from(remoteManifests, ([id, value]) => [id, stable(value)]));
-  historyCache = new Map(Array.from(remoteHistory, ([id, event]) => [id, stable(event)]));
-  collectionReady = true;
-  await scheduleReconcile(generation, uid);
+function listenForSharedCollections(generation, uid) {
+  const canReadLegacy = rolesWithManifestWrite.includes(currentRole);
+  const recordsQuery = canReadLegacy ? recordsRef : query(recordsRef, where('safeRecordVersion', '==', SAFE_RECORD_VERSION));
+  const historyQuery = canReadLegacy ? historyRef : query(historyRef, where('safeHistoryVersion', '==', SAFE_HISTORY_VERSION));
+  const needsManifests = rolesWithManifestRead.includes(currentRole);
+  return new Promise((resolve, reject) => {
+    let firstSnapshotsReady = false;
+    let recordsReady = false, manifestsReady = !needsManifests, historyReady = false;
+    let loadTimer = 0;
+    const finishInitialLoad = async () => {
+      if (firstSnapshotsReady || !recordsReady || !manifestsReady || !historyReady) return;
+      firstSnapshotsReady = true;
+      clearTimeout(loadTimer);
+      cancelInitialSnapshotLoad = null;
+      collectionReady = true;
+      try {
+        await scheduleReconcile(generation, uid);
+        resolve(sessionIsCurrent(generation, uid));
+      } catch (error) { reject(error); }
+    };
+    cancelInitialSnapshotLoad = () => {
+      if (firstSnapshotsReady) return;
+      firstSnapshotsReady = true;
+      clearTimeout(loadTimer);
+      resolve(false);
+    };
+    const listenerError = (error, collectionName) => {
+      error.collectionName = collectionName;
+      if (firstSnapshotsReady) {
+        scheduleReconcileError(error, generation, uid);
+        return;
+      }
+      firstSnapshotsReady = true;
+      clearTimeout(loadTimer);
+      cancelInitialSnapshotLoad = null;
+      collectionReady = false;
+      stopRecords?.(); stopManifests?.(); stopHistory?.();
+      stopRecords = null; stopManifests = null; stopHistory = null;
+      reject(error);
+    };
+    loadTimer = setTimeout(() => {
+      const error = new Error('The shared yard did not finish loading. Your saved device copy is safe; try syncing again when the connection is available.');
+      error.code = 'unavailable';
+      listenerError(error, 'shared yard data');
+    }, 12000);
+    stopRecords = onSnapshot(recordsQuery, { includeMetadataChanges: true }, snapshot => {
+      if (!sessionIsCurrent(generation, uid)) return;
+      remoteRecords = readRecords(snapshot);
+      recordCache = new Map(Array.from(remoteRecords, ([id, value]) => [id, stable(value)]));
+      if (!snapshot.metadata?.fromCache) recordsReady = true;
+      if (firstSnapshotsReady && !snapshot.metadata?.fromCache) scheduleReconcile(generation, uid).catch(() => {});
+      else finishInitialLoad();
+    }, error => listenerError(error, 'sharedYardRecords'));
+    if (needsManifests) {
+      stopManifests = onSnapshot(manifestsRef, { includeMetadataChanges: true }, snapshot => {
+        if (!sessionIsCurrent(generation, uid)) return;
+        remoteManifests = readManifests(snapshot);
+        manifestCache = new Map(Array.from(remoteManifests, ([id, value]) => [id, stable(value)]));
+        if (!snapshot.metadata?.fromCache) manifestsReady = true;
+        if (firstSnapshotsReady && !snapshot.metadata?.fromCache) scheduleReconcile(generation, uid).catch(() => {});
+        else finishInitialLoad();
+      }, error => listenerError(error, 'sharedYardManifests'));
+    }
+    stopHistory = onSnapshot(historyQuery, { includeMetadataChanges: true }, snapshot => {
+      if (!sessionIsCurrent(generation, uid)) return;
+      remoteHistory = readHistory(snapshot);
+      historyCache = new Map(Array.from(remoteHistory, ([id, event]) => [id, stable(event)]));
+      if (!snapshot.metadata?.fromCache) historyReady = true;
+      if (firstSnapshotsReady && !snapshot.metadata?.fromCache) scheduleReconcile(generation, uid).catch(() => {});
+      else finishInitialLoad();
+    }, error => listenerError(error, 'sharedYardHistory'));
+  });
 }
 
 function stopListeners() {
+  if (cancelInitialSnapshotLoad) {
+    const cancel = cancelInitialSnapshotLoad;
+    cancelInitialSnapshotLoad = null;
+    cancel();
+  }
   stopRecords?.(); stopManifests?.(); stopHistory?.();
   stopRecords = null; stopManifests = null; stopHistory = null;
   collectionReady = false;
@@ -560,31 +608,8 @@ async function startSession(user) {
     bridge()?.rememberRole?.(user.uid, role);
     currentSessionStartedAt = Date.now();
     status('syncing');
-    await refreshFromServer(generation, uid);
+    await listenForSharedCollections(generation, uid);
     if (!sessionIsCurrent(generation, uid)) return;
-    const canReadLegacy = rolesWithManifestWrite.includes(currentRole);
-    const recordsQuery = canReadLegacy ? recordsRef : query(recordsRef, where('safeRecordVersion', '==', SAFE_RECORD_VERSION));
-    const historyQuery = canReadLegacy ? historyRef : query(historyRef, where('safeHistoryVersion', '==', SAFE_HISTORY_VERSION));
-    stopRecords = onSnapshot(recordsQuery, snapshot => {
-      if (!sessionIsCurrent(generation, uid)) return;
-      remoteRecords = readRecords(snapshot);
-      recordCache = new Map(Array.from(remoteRecords, ([id, value]) => [id, stable(value)]));
-      scheduleReconcile(generation, uid).catch(() => {});
-    }, error => scheduleReconcileError(error, generation, uid));
-    if (rolesWithManifestRead.includes(currentRole)) {
-      stopManifests = onSnapshot(manifestsRef, snapshot => {
-        if (!sessionIsCurrent(generation, uid)) return;
-        remoteManifests = readManifests(snapshot);
-        manifestCache = new Map(Array.from(remoteManifests, ([id, value]) => [id, stable(value)]));
-        scheduleReconcile(generation, uid).catch(() => {});
-      }, error => scheduleReconcileError(error, generation, uid));
-    }
-    stopHistory = onSnapshot(historyQuery, snapshot => {
-      if (!sessionIsCurrent(generation, uid)) return;
-      remoteHistory = readHistory(snapshot);
-      historyCache = new Map(Array.from(remoteHistory, ([id, entry]) => [id, stable(entry)]));
-      scheduleReconcile(generation, uid).catch(() => {});
-    }, error => scheduleReconcileError(error, generation, uid));
   } catch (error) {
     if (!sessionIsCurrent(generation, uid)) return;
     const denied = error?.code === 'permission-denied' || error?.code === 'firestore/permission-denied';
@@ -630,8 +655,24 @@ window.yardFirebase = {
     return { rejected: deniedWriteSignatures.size };
   },
   syncNow: async () => {
-    if (!currentUser) throw new Error('Sign in first');
-    try { await startSession(currentUser); }
+    const user = auth.currentUser;
+    if (!user) throw new Error('Sign in first');
+    try {
+      if (currentRole && collectionReady && currentUser?.uid === user.uid) {
+        const generation = sessionGeneration, uid = user.uid;
+        status('syncing');
+        let roleSnapshot;
+        try { roleSnapshot = await getDoc(doc(db, 'userRoles', uid)); }
+        catch (error) {
+          if (sessionIsCurrent(generation, uid)) status('error', { message: 'Could not refresh this account’s access. Your device copy is safe; try again when the connection is available.' });
+          throw error;
+        }
+        if (!sessionIsCurrent(generation, uid)) return;
+        const role = roleSnapshot.exists() ? String(roleSnapshot.data()?.role || '').toLowerCase() : '';
+        if (role === currentRole) await scheduleReconcile(generation, uid);
+        else await startSession(user);
+      } else await startSession(user);
+    }
     catch (error) { error.statusAlreadyShown = true; throw error; }
     if (!currentRole) throw new Error('This account has no shared role. Ask your team Administrator to assign one in User management.');
     if (deniedWriteSignatures.size) { const error = new Error(`${deniedWriteSignatures.size} changes were denied. Your device copy is safe; shared sync is incomplete.`); error.code = 'permission-denied'; throw error; }
@@ -641,10 +682,8 @@ window.yardFirebase = {
 
 window.addEventListener('online', () => {
   if (!currentUser) return;
-  if (currentRole) {
-    const generation = sessionGeneration, uid = currentUser.uid;
-    refreshFromServer(generation, uid).catch(error => scheduleReconcileError(error, generation, uid));
-  } else startSession(currentUser).catch(() => {});
+  if (currentRole && collectionReady) { status('syncing'); return; }
+  startSession(currentUser).catch(() => {});
 });
 window.addEventListener('offline', () => { if (currentUser) status('offline'); });
 status('loading');
