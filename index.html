@@ -970,7 +970,6 @@
           const consignee = String(raw.consignee ?? '').trim();
           const allowedStatuses = ['awaiting-location','pre-assigned','in-yard','yard-bypassed','cy-stripped','withdrawn'];
           let normalizedStatus = allowedStatuses.includes(raw.status) ? raw.status : (validBlock ? 'in-yard' : 'awaiting-location');
-          if (normalizedStatus === 'in-yard' && !validBlock && !raw.yardReceivedAt) normalizedStatus = 'awaiting-location';
           if (normalizedStatus === 'pre-assigned' && !validBlock) normalizedStatus = 'awaiting-location';
           const item = { id: key, van, consignee, loadType: deriveLoadType(raw.loadType ?? raw.type, consignee), vessel: String(raw.vessel ?? '').trim(), voyage: String(raw.voyage ?? '').trim(), bay: validBlock ? bay : '', face: validBlock ? face : '', block: validBlock ? String(blockNumber).padStart(2, '0') : '', stack: validSlot ? stack : 0, level: validSlot ? level : 0, lastPosition: Number(raw.lastPosition) || 0, lastLocation: String(raw.lastLocation || ''), status: normalizedStatus, cyStrippedAt: String(raw.cyStrippedAt || ''), withdrawnAt: String(raw.withdrawnAt || ''), bypassedAt: String(raw.bypassedAt || ''), preAssignedAt: String(raw.preAssignedAt || ''), yardReceivedAt: String(raw.yardReceivedAt || ''), importedAt: String(raw.importedAt || raw.createdAt || ''), importBatchId: String(raw.importBatchId || ''), importFileName: String(raw.importFileName || ''), createdAt: String(raw.createdAt || ''), updatedAt: String(raw.updatedAt || '') };
           const old = seen.get(key);
@@ -1060,9 +1059,9 @@
       function capacitiesFor(sectionOrBay, face = '') { const key = SECTION_BY_KEY[sectionOrBay] ? sectionOrBay : sectionKey(sectionOrBay,face); return SECTION_BY_KEY[key]?.stacks || STACK_CAPACITIES; }
       function blockCapacity(bay,face = '') { return capacitiesFor(bay,face).reduce((sum,height) => sum + height,0); }
       function slotChoices(bay,block,face = '',exceptId = '') {
-        const used = new Set(state.records.filter(r => r.id !== exceptId && r.status !== 'withdrawn' && r.bay === bay && normalizeFace(r.bay,r.face) === normalizeFace(bay,face) && r.block === block && r.stack && r.level).map(r => `${r.stack}:${r.level}`));
+        const used = new Set(state.records.filter(r => r.id !== exceptId && occupiesYard(r) && r.bay === bay && normalizeFace(r.bay,r.face) === normalizeFace(bay,face) && r.block === block && r.stack && r.level).map(r => `${r.stack}:${r.level}`));
         const capacities = capacitiesFor(bay,face);
-        return capacities.flatMap((height,index) => Array.from({ length: height }, (_,offset) => ({ stack: index + 1, level: height - offset })).filter(slot => !used.has(`${slot.stack}:${slot.level}`))).map(slot => ({ ...slot, position: positionAtSlot(bay,block,face,slot.stack,slot.level,exceptId) }));
+        return capacities.flatMap((height,index) => Array.from({ length: height }, (_,offset) => ({ stack: index + 1, level: offset + 1 })).filter(slot => !used.has(`${slot.stack}:${slot.level}`))).map(slot => ({ ...slot, position: positionAtSlot(bay,block,face,slot.stack,slot.level,exceptId) }));
       }
       function sectionLabel(section) { return SECTION_BY_KEY[section]?.label || ''; }
       function sectionBlockLabel(section, block) { const info = SECTION_BY_KEY[section]; if (!info) return ''; const prefix = info.face ? `${info.bay}-${info.face === 'front' ? 'F' : 'B'}` : info.bay; return `${prefix}${Number(block) || ''}`; }
@@ -1083,10 +1082,23 @@
       }
       function normalizePositions() {
         for (const record of assignedRecords()) {
-          const duplicates = state.records.filter(other => other !== record && other.bay === record.bay && normalizeFace(other.bay, other.face) === normalizeFace(record.bay, record.face) && other.block === record.block && other.stack === record.stack && other.level === record.level);
+          const duplicates = state.records.filter(other => other !== record && occupiesYard(other) && other.bay === record.bay && normalizeFace(other.bay, other.face) === normalizeFace(record.bay, record.face) && other.block === record.block && other.stack === record.stack && other.level === record.level);
           const capacities = capacitiesFor(sectionForRecord(record));
           const valid = record.stack >= 1 && record.stack <= capacities.length && record.level >= 1 && record.level <= capacities[record.stack - 1] && !duplicates.some(other => other.id.localeCompare(record.id) < 0);
           if (!valid) { record.stack = 0; record.level = 0; }
+        }
+        const stacks = new Map();
+        for (const record of assignedRecords().filter(item => item.stack && item.level)) {
+          const key = [record.bay, normalizeFace(record.bay, record.face), record.block, record.stack].join('|');
+          if (!stacks.has(key)) stacks.set(key, []);
+          stacks.get(key).push(record);
+        }
+        for (const records of stacks.values()) {
+          records.sort((a,b) => a.level - b.level || a.id.localeCompare(b.id));
+          records.forEach((record,index) => {
+            const groundedLevel = index + 1;
+            if (record.level !== groundedLevel) { record.level = groundedLevel; record.updatedAt = new Date().toISOString(); }
+          });
         }
         for (const record of assignedRecords().filter(r => !r.stack || !r.level)) assignFreeSlot(record);
       }
@@ -2062,19 +2074,18 @@
           const backup = JSON.parse(await file.text());
           if (!backup || !Array.isArray(backup.records)) { toast('This JSON file is not a Container Van Locator backup'); return; }
           const imported = cleanRecords(backup.records); if (!imported.length) { toast('No van records found in this backup'); return; }
-          const byId = new Map(state.records.map(record => [record.id, record])); let added = 0, updated = 0;
-          if (backup.deletedRecords && typeof backup.deletedRecords === 'object') Object.assign(state.deletedRecords, backup.deletedRecords);
-          if (Array.isArray(backup.history)) { const known = new Set(state.history.map(event => event.id)); state.history.push(...backup.history.filter(event => event?.id && !known.has(event.id))); }
-          for (const item of imported) {
-            const at = new Date().toISOString(), prior = byId.get(item.id);
-            if (prior) { prior.consignee = item.consignee; prior.loadType = item.loadType; prior.vessel = item.vessel; prior.voyage = item.voyage; if (item.bay && item.block) { prior.bay = item.bay; prior.face = item.face; prior.block = item.block; prior.stack = item.stack; prior.level = item.level; } prior.status = item.status; prior.cyStrippedAt = item.cyStrippedAt; prior.withdrawnAt = item.withdrawnAt; prior.lastPosition = item.lastPosition; prior.updatedAt = at; updated++; }
-            else { item.updatedAt = at; byId.set(item.id, item); added++; }
-          }
-          state.records = Array.from(byId.values()); normalizePositions(); state.loadingPage = 1; state.loadingFilter = 'all'; save(true); render();
+          if (!confirm(`Replace this yard's van list with the ${imported.length} records in this backup? Download a backup of the current yard first if you need to keep it.`)) return;
+          const restoredAt = new Date().toISOString();
+          const importedIds = new Set(imported.map(item => item.id));
+          const removedIds = state.records.filter(item => !importedIds.has(item.id)).map(item => item.id);
+          state.records = imported.map(item => ({ ...item, updatedAt: restoredAt }));
+          state.history = Array.isArray(backup.history) ? backup.history.filter(event => event?.id) : [];
+          state.deletedRecords = Object.fromEntries(removedIds.map(id => [id, restoredAt]));
+          normalizePositions(); state.loadingPage = 1; state.loadingFilter = 'all'; knownRecordIds = new Set(state.records.map(record => record.id)); save(true); render();
           const result = await window.yardFirebase.saveData({ records: state.records, history: state.history, deletedRecords: state.deletedRecords });
           if (result?.skipped) toast('Backup restored on this device. Connect and sync to share it with the team.');
           else if (result?.rejected) toast(`Backup restored on this device; ${result.rejected} changes could not be shared.`);
-          else toast(`Backup restored · ${added} added${updated ? ` · ${updated} updated` : ''}`);
+          else toast(`Backup restored · ${state.records.length} vans loaded`);
         } catch (error) { console.error(error); toast('Could not restore this backup. Check that the JSON file is valid.'); }
       }
       async function importFile(file) {

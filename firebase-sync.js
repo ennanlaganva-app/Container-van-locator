@@ -87,11 +87,17 @@ function withoutPrivateHistory(event) {
   return value;
 }
 
+function canonicalRecordId(value) {
+  return String(value ?? '').trim().toLocaleLowerCase().replace(/[\s_\-./()]+/g, '');
+}
+
 function readRecords(snapshot) {
   const result = new Map();
   snapshot.forEach(item => {
     const value = item.data();
-    if (value?.id) result.set(String(value.id), { id: String(value.id), record: value.deleted ? null : value.record, deleted: !!value.deleted, updatedAt: String(value.updatedAt || ''), safeRecordVersion: Number(value.safeRecordVersion || 0) });
+    const id = String(value?.id || '');
+    if (!id || id !== canonicalRecordId(value.deleted ? id : (value.record?.van || id))) return;
+    result.set(id, { id, record: value.deleted ? null : value.record, deleted: !!value.deleted, updatedAt: String(value.updatedAt || ''), safeRecordVersion: Number(value.safeRecordVersion || 0) });
   });
   return result;
 }
@@ -100,7 +106,8 @@ function readManifests(snapshot) {
   const result = new Map();
   snapshot.forEach(item => {
     const value = item.data();
-    if (value?.id && value.manifest) result.set(String(value.id), { id: String(value.id), manifest: value.manifest, updatedAt: String(value.updatedAt || '') });
+    const id = String(value?.id || '');
+    if (id && value.manifest && id === canonicalRecordId(id)) result.set(id, { id, manifest: value.manifest, updatedAt: String(value.updatedAt || '') });
   });
   return result;
 }
@@ -170,9 +177,12 @@ function mergeWorkspace(local, remoteRecordsMap, remoteManifestsMap, remoteHisto
     else if (deletedAt) deletedRecords[id] = deletedAt;
   }
   const history = new Map();
-  if (!readOnly) for (const event of local.history || []) if (event?.id) history.set(String(event.id), role === 'field-operator' ? withoutPrivateHistory(event) : event);
+  const deletedVanIds = new Set(Object.keys(deletedRecords));
+  const isDeletedVanEvent = event => deletedVanIds.has(canonicalRecordId(event?.van));
+  if (!readOnly) for (const event of local.history || []) if (event?.id && !isDeletedVanEvent(event)) history.set(String(event.id), role === 'field-operator' ? withoutPrivateHistory(event) : event);
   for (const [id, entry] of remoteHistoryMap) if (!history.has(id)) {
     const event = entry?.event || entry;
+    if (isDeletedVanEvent(event)) continue;
     history.set(id, role === 'field-operator' ? withoutPrivateHistory(event) : event);
   }
   return {
@@ -422,7 +432,7 @@ async function reconcile(generation = sessionGeneration, uid = currentUser?.uid)
     bridge().applyCloudSnapshot(merged);
   }
   status(navigator.onLine ? 'syncing' : 'offline');
-  await pushChanges(merged, generation, uid);
+  await pushChanges(bridge().getSnapshot(uid), generation, uid);
   if (!sessionIsCurrent(generation, uid)) return;
   if (navigator.onLine && deniedWriteSignatures.size) {
     status('pending-rejected', { message: `${deniedWriteSignatures.size} change${deniedWriteSignatures.size === 1 ? '' : 's'} still need permission. Other changes are shared; your saved device copy is safe. Tap Sync now after the role or rules are corrected.` });
